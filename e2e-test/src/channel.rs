@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use eyre::{Context, bail, ensure, eyre};
+use jiff::Timestamp;
 use phoenix_chan::Message;
 use phoenix_chan::tungstenite::http::Uri;
 use reqwest::Url;
@@ -31,7 +32,8 @@ use tokio::task::JoinSet;
 use tracing::{debug, error, info, instrument, trace};
 use uuid::Uuid;
 
-use jiff::Timestamp;
+// NOTE: arbitrary limit of 10, should usually be the next event
+const NEXT_EVENT_LIMIT: usize = 10;
 
 #[derive(Debug)]
 pub enum Reply {
@@ -183,7 +185,7 @@ impl Channel {
 
     #[instrument(skip(self))]
     pub(crate) async fn next_data_event(&self) -> eyre::Result<IncomingData> {
-        for i in 0.. {
+        for i in 0..NEXT_EVENT_LIMIT {
             debug!(i, "waiting for next device data event");
 
             let reply = tokio::time::timeout(Duration::from_secs(2), self.rx.recv())
@@ -207,7 +209,7 @@ impl Channel {
 
     #[instrument(skip(self))]
     pub(crate) async fn next_device_disconnected(&mut self) -> eyre::Result<()> {
-        for i in 0.. {
+        for i in 0..NEXT_EVENT_LIMIT {
             debug!(i, "waiting for next device disconnected");
 
             let reply = tokio::time::timeout(Duration::from_secs(2), self.rx.recv())
