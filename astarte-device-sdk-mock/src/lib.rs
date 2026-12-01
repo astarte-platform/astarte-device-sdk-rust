@@ -34,19 +34,19 @@ pub use mockall;
 
 mock! {
     pub DeviceClient {
-        async fn get_interface_call(&self, interface_name: &str) -> Option<Interface>;
+        pub async fn get_interface_call(&self, interface_name: &str) -> Option<Interface>;
 
-        async fn add_interface_call(&self, interface: Interface) -> Result<bool, AstarteError>;
+        pub async fn add_interface_call(&self, interface: Interface) -> Result<bool, AstarteError>;
 
-        async fn extend_interfaces_call(&self, interfaces: Vec<Interface>) -> Result<Vec<String>, AstarteError>;
+        pub async fn extend_interfaces_call(&self, interfaces: Vec<Interface>) -> Result<Vec<String>, AstarteError>;
 
-        async fn add_interface_from_file_call(&self, file_path: &Path) -> Result<bool, AstarteError>;
+        pub async fn add_interface_from_file_call(&self, file_path: &Path) -> Result<bool, AstarteError>;
 
-        async fn add_interface_from_str_call(&self, json_str: &str) -> Result<bool, AstarteError>;
+        pub async fn add_interface_from_str_call(&self, json_str: &str) -> Result<bool, AstarteError>;
 
-        async fn remove_interface_call(&self, interface_name: &str) -> Result<bool, AstarteError>;
+        pub async fn remove_interface_call(&self, interface_name: &str) -> Result<bool, AstarteError>;
 
-        async fn remove_interfaces_call(&self, interfaces_name: Vec<String>) -> Result<Vec<String>, AstarteError>;
+        pub async fn remove_interfaces_call(&self, interfaces_name: Vec<String>) -> Result<Vec<String>, AstarteError>;
     }
 
     impl Clone for DeviceClient {
