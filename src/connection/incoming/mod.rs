@@ -46,6 +46,16 @@ pub(crate) struct ReceiverTask<C, S> {
 }
 
 impl<C, S> ReceiverTask<C, S> {
+    #[cfg(test)]
+    pub(crate) fn connection_ctx(&self) -> ConnectionCtx<'_, S> {
+        ConnectionCtx {
+            state: &self.state,
+            events: &self.events,
+            #[cfg(feature = "encrypted-endpoints")]
+            device_status: &self.device_status,
+        }
+    }
+
     fn should_exit(&mut self) -> bool {
         self.status_rx.borrow_and_update().should_exit()
     }
@@ -85,6 +95,8 @@ impl<C, S> ReceiverTask<C, S> {
             let ctx = ConnectionCtx {
                 state: &self.state,
                 events: &self.events,
+                #[cfg(feature = "encrypted-endpoints")]
+                device_status: &self.device_status,
             };
 
             match backoff.or_closed(self.connection.poll(&ctx)).await {

@@ -36,6 +36,8 @@ use crate::{DeviceEvent, Timestamp, Value};
 pub(crate) struct ConnectionCtx<'a, S> {
     pub(crate) state: &'a ConnectionState<S>,
     pub(crate) events: &'a async_channel::Sender<DeviceEvent>,
+    #[cfg(feature = "encrypted-endpoints")]
+    pub(crate) device_status: &'a tokio::sync::watch::Sender<crate::event::DeviceStatus>,
 }
 
 impl<'a, S> ConnectionCtx<'a, S> {
@@ -343,10 +345,7 @@ mod tests {
                 move |_| Ok((value.clone(), None))
             });
 
-        let ctx = ConnectionCtx {
-            state: &this.state,
-            events: &this.events,
-        };
+        let ctx = this.connection_ctx();
 
         ctx.handle_event(exp_interface, endpoint, payload)
             .await
@@ -374,10 +373,7 @@ mod tests {
 
         let payload = MockDecoder::new();
 
-        let ctx = ConnectionCtx {
-            state: &this.state,
-            events: &this.events,
-        };
+        let ctx = this.connection_ctx();
 
         ctx.handle_event(interface, endpoint, payload)
             .await
@@ -395,10 +391,7 @@ mod tests {
 
         let payload = MockDecoder::new();
 
-        let ctx = ConnectionCtx {
-            state: &this.state,
-            events: &this.events,
-        };
+        let ctx = this.connection_ctx();
 
         ctx.handle_event(E2E_SERVER_DATASTREAM_NAME, endpoint, payload)
             .await
@@ -442,10 +435,7 @@ mod tests {
                 move |_, _| Ok((value.clone(), None))
             });
 
-        let ctx = ConnectionCtx {
-            state: &this.state,
-            events: &this.events,
-        };
+        let ctx = this.connection_ctx();
 
         ctx.handle_event(exp_interface, endpoint, payload)
             .await
@@ -504,10 +494,7 @@ mod tests {
                 move |_, _| Ok((value.clone(), None))
             });
 
-        let ctx = ConnectionCtx {
-            state: &this.state,
-            events: &this.events,
-        };
+        let ctx = this.connection_ctx();
 
         ctx.handle_event(exp_interface, endpoint, payload)
             .await
@@ -585,10 +572,7 @@ mod tests {
         let (this, client_rx, _device_status) =
             mock_receiver_task(store, &[E2E_SERVER_PROPERTY], ConnStatus::Online);
 
-        let ctx = ConnectionCtx {
-            state: &this.state,
-            events: &this.events,
-        };
+        let ctx = this.connection_ctx();
 
         ctx.handle_event(exp_interface, exp_endpoint, payload)
             .await
@@ -636,10 +620,7 @@ mod tests {
         let (this, client_rx, _device_status) =
             mock_receiver_task(store, &[E2E_SERVER_PROPERTY], ConnStatus::Online);
 
-        let ctx = ConnectionCtx {
-            state: &this.state,
-            events: &this.events,
-        };
+        let ctx = this.connection_ctx();
 
         ctx.handle_event(exp_interface, exp_endpoint, payload)
             .await
@@ -674,10 +655,7 @@ mod tests {
             ConnStatus::Online,
         );
 
-        let ctx = ConnectionCtx {
-            state: &this.state,
-            events: &this.events,
-        };
+        let ctx = this.connection_ctx();
 
         ctx.handle_event(exp_interface, exp_endpoint, payload)
             .await
@@ -698,10 +676,7 @@ mod tests {
 
         let payload = MockDecoder::new();
 
-        let ctx = ConnectionCtx {
-            state: &this.state,
-            events: &this.events,
-        };
+        let ctx = this.connection_ctx();
 
         ctx.handle_event(E2E_DEVICE_DATASTREAM_NAME, endpoint, payload)
             .await
