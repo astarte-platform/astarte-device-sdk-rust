@@ -48,7 +48,8 @@ fi
 # This automatically destroys the virtual interface inside it (veth-guest)
 # and any tc rules on the host side (veth-host).
 echo "[1/3] Deleting network namespace..."
-if ! ip netns list | grep -q "$NAMESPACE"; then
+list=$(ip netns list)
+if ! grep -q "$NAMESPACE" <<<"$list"; then
     echo "👍 Network sandbox '$NAMESPACE' does not exist. Nothing to do."
 else
     ip netns del "$NAMESPACE"
