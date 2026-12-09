@@ -321,6 +321,10 @@ pub enum DeviceStatus {
     Connecting,
     /// Device connected with Astarte.
     Connected,
+    /// Device connected with Astarte and encrypted endpoint handshake completed.
+    #[cfg(feature = "encrypted-endpoints")]
+    #[cfg_attr(astarte_device_sdk_docsrs, doc(cfg(feature = "encrypted-endpoints")))]
+    Encrypted,
     /// Device disconnected from Astarte.
     ///
     /// This can be caused by a Network or Application error.
@@ -340,6 +344,8 @@ impl DeviceStatus {
             | DeviceStatus::Connecting
             | DeviceStatus::Connected
             | DeviceStatus::Disconnected => true,
+            #[cfg(feature = "encrypted-endpoints")]
+            DeviceStatus::Encrypted => true,
         }
     }
 
@@ -353,6 +359,8 @@ impl DeviceStatus {
             | DeviceStatus::Disconnected
             | DeviceStatus::Unknown => false,
             DeviceStatus::Connected => true,
+            #[cfg(feature = "encrypted-endpoints")]
+            DeviceStatus::Encrypted => true,
         }
     }
 }
@@ -365,6 +373,8 @@ impl Display for DeviceStatus {
             DeviceStatus::Registered => write!(f, "Registered"),
             DeviceStatus::Connecting => write!(f, "Connecting"),
             DeviceStatus::Connected => write!(f, "Connected"),
+            #[cfg(feature = "encrypted-endpoints")]
+            DeviceStatus::Encrypted => write!(f, "Encrypted"),
             DeviceStatus::Disconnected => write!(f, "Disconnected"),
             DeviceStatus::Unknown => write!(f, "Unknown"),
         }
@@ -427,6 +437,29 @@ mod tests {
         assert!(conn_event.is_registered());
         assert!(conn_event.is_connected());
         assert_eq!(conn_event.to_string(), "Connected");
+
+        for (status, registered, connected, display) in [
+            (DeviceStatus::Idle, false, false, "Idle"),
+            (DeviceStatus::Unregistered, false, false, "Unregistered"),
+            (DeviceStatus::Registered, true, false, "Registered"),
+            (DeviceStatus::Connecting, true, false, "Connecting"),
+            (DeviceStatus::Connected, true, true, "Connected"),
+            (DeviceStatus::Disconnected, true, false, "Disconnected"),
+            (DeviceStatus::Unknown, false, false, "Unknown"),
+        ] {
+            assert_eq!(status.is_registered(), registered);
+            assert_eq!(status.is_connected(), connected);
+            assert_eq!(status.to_string(), display);
+        }
+
+        #[cfg(feature = "encrypted-endpoints")]
+        {
+            let conn_event = ConnectionEvent::from(DeviceStatus::Encrypted);
+            assert_eq!(conn_event.status(), DeviceStatus::Encrypted);
+            assert!(conn_event.is_registered());
+            assert!(conn_event.is_connected());
+            assert_eq!(conn_event.to_string(), "Encrypted");
+        }
 
         let ev = Event::from(conn_event);
         assert!(ev.is_connection());
