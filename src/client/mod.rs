@@ -23,7 +23,7 @@ use std::future::Future;
 use astarte_device_error::WrapError;
 use astarte_interfaces::MappingPath;
 use astarte_interfaces::interface::Retention;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use tracing::{debug, error, info, trace, warn};
 
 use crate::aggregate::AstarteObject;
@@ -57,7 +57,7 @@ pub trait Client: Clone + Send + Sync + 'static {
     /// use astarte_device_sdk::store::memory::MemoryStore;
     /// use astarte_device_sdk::transport::mqtt::{Mqtt, MqttArgs, Credential};
     /// use astarte_device_sdk::types::AstarteData;
-    /// use chrono::{TimeZone, Utc};
+    /// use astarte_device_sdk::Timestamp;
     ///
     /// #[tokio::main]
     /// async fn main() {
@@ -93,7 +93,7 @@ pub trait Client: Clone + Send + Sync + 'static {
     /// use astarte_device_sdk::store::memory::MemoryStore;
     /// use astarte_device_sdk::transport::mqtt::{Mqtt, MqttArgs, Credential};
     /// use astarte_device_sdk::types::AstarteData;
-    /// use chrono::{TimeZone, Utc};
+    /// use astarte_device_sdk::Timestamp;
     ///
     /// #[tokio::main]
     /// async fn main() {
@@ -109,7 +109,7 @@ pub trait Client: Clone + Send + Sync + 'static {
     ///         .connection(mqtt_config).build().await.unwrap();
     ///
     ///     let value: i32 = 42;
-    ///     let timestamp = Utc.timestamp_opt(1537449422, 0).unwrap();
+    ///     let timestamp = Timestamp::from_second(1537449422).unwrap();
     ///     client.send_individual_with_timestamp("my.interface.name", "/endpoint/path", value.into(), timestamp)
     ///         .await
     ///         .unwrap();
@@ -120,7 +120,7 @@ pub trait Client: Clone + Send + Sync + 'static {
         interface_name: &str,
         mapping_path: &str,
         data: AstarteData,
-        timestamp: chrono::DateTime<chrono::Utc>,
+        timestamp: Timestamp,
     ) -> impl Future<Output = Result<(), AstarteError>> + Send;
 
     /// Send an object datastream on an interface.
@@ -147,7 +147,7 @@ pub trait Client: Clone + Send + Sync + 'static {
     /// use astarte_device_sdk::IntoAstarteObject;
     /// # #[cfg(not(feature = "derive"))]
     /// # use astarte_device_sdk_derive::IntoAstarteObject;
-    /// use chrono::{TimeZone, Utc};
+    /// use astarte_device_sdk:: Timestamp;
     ///
     /// #[derive(IntoAstarteObject)]
     /// struct TestObject {
@@ -173,7 +173,7 @@ pub trait Client: Clone + Send + Sync + 'static {
     ///         endpoint1: 1.34,
     ///         endpoint2: false
     ///     };
-    ///     let timestamp = Utc.timestamp_opt(1537449422, 0).unwrap();
+    ///     let timestamp = Timestamp::from_second(1537449422).unwrap();
     ///     client.send_object_with_timestamp("my.interface.name", "/endpoint/path", data.try_into().unwrap(), timestamp)
     ///         .await
     ///         .unwrap();
@@ -184,7 +184,7 @@ pub trait Client: Clone + Send + Sync + 'static {
         interface_name: &str,
         base_path: &str,
         data: AstarteObject,
-        timestamp: chrono::DateTime<chrono::Utc>,
+        timestamp: Timestamp,
     ) -> impl Future<Output = Result<(), AstarteError>> + Send;
 
     /// Send an individual datastream on an interface.
@@ -195,7 +195,7 @@ pub trait Client: Clone + Send + Sync + 'static {
     /// use astarte_device_sdk::store::memory::MemoryStore;
     /// use astarte_device_sdk::transport::mqtt::{Mqtt, MqttArgs, Credential};
     /// use astarte_device_sdk::types::AstarteData;
-    /// use chrono::{TimeZone, Utc};
+    /// use astarte_device_sdk::Timestamp;
     ///
     /// #[tokio::main]
     /// async fn main() {
@@ -284,12 +284,12 @@ pub trait Client: Clone + Send + Sync + 'static {
     fn recv_data(&self) -> impl Future<Output = Option<DeviceEvent>> + Send;
 
     /// Retrieve the expiry (not_after) timestamp of the current certificate
-    fn get_cert_expiry(&self) -> impl Future<Output = Option<DateTime<Utc>>> + Send;
+    fn get_cert_expiry(&self) -> impl Future<Output = Option<Timestamp>> + Send;
 
     /// Retrieve the expiry (not_after) timestamp of the current certificate
     /// Note that this function will log a security event if the feature is enabled
     /// when the certificate will expire at the passed datetime
-    fn is_valid_at(&self, check_dt: DateTime<Utc>) -> impl Future<Output = Option<bool>> + Send {
+    fn is_valid_at(&self, check_dt: Timestamp) -> impl Future<Output = Option<bool>> + Send {
         async move {
             let expiry = self.get_cert_expiry().await?;
 
@@ -565,7 +565,7 @@ where
         interface_name: &str,
         base_path: &str,
         data: AstarteObject,
-        timestamp: chrono::DateTime<chrono::Utc>,
+        timestamp: Timestamp,
     ) -> Result<(), AstarteError> {
         let path = MappingPath::try_from(base_path)
             .wrap_err(ErrorKind::Interface(InterfaceError::Path))?;
@@ -605,7 +605,7 @@ where
         interface_name: &str,
         mapping_path: &str,
         data: AstarteData,
-        timestamp: chrono::DateTime<chrono::Utc>,
+        timestamp: Timestamp,
     ) -> Result<(), AstarteError> {
         let mapping = MappingPath::try_from(mapping_path)
             .wrap_err(ErrorKind::Interface(InterfaceError::Path))?;
@@ -658,7 +658,7 @@ where
     }
 
     /// Retrieve the expiry (not_after) timestamp of the current certificate
-    async fn get_cert_expiry(&self) -> Option<DateTime<Utc>> {
+    async fn get_cert_expiry(&self) -> Option<Timestamp> {
         self.state.cert_expiry().await
     }
 
@@ -722,7 +722,7 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     use astarte_interfaces::Interface;
-    use chrono::Utc;
+    use jiff::Timestamp;
     use mockall::Sequence;
     use pretty_assertions::assert_eq;
 
@@ -835,7 +835,7 @@ pub(crate) mod tests {
             path: "path".to_string(),
             data: Value::Individual {
                 data: AstarteData::LongInteger(42),
-                timestamp: Utc::now(),
+                timestamp: Timestamp::now(),
             },
         };
 

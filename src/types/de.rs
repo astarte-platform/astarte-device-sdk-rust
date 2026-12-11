@@ -6,7 +6,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
 //
-//    http://www.apache.org/licenses/LICENSE-2.0
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
@@ -23,7 +23,7 @@ use bson::{Binary, Bson};
 
 use astarte_interfaces::schema::MappingType;
 
-use super::{AstarteData, TypeError};
+use super::{AstarteData, TypeError, bson_to_timestamp, timestamp_to_bson};
 
 impl From<AstarteData> for Bson {
     fn from(d: AstarteData) -> Self {
@@ -37,7 +37,7 @@ impl From<AstarteData> for Bson {
                 bytes: d,
                 subtype: bson::spec::BinarySubtype::Generic,
             }),
-            AstarteData::DateTime(d) => Bson::DateTime(d.into()),
+            AstarteData::DateTime(d) => Bson::DateTime(timestamp_to_bson(d)),
             AstarteData::DoubleArray(d) => d.into_iter().map(f64::from).collect(),
             AstarteData::IntegerArray(d) => d.into_iter().collect(),
             AstarteData::BooleanArray(d) => d.into_iter().collect(),
@@ -50,7 +50,7 @@ impl From<AstarteData> for Bson {
                     subtype: bson::spec::BinarySubtype::Generic,
                 })
                 .collect(),
-            AstarteData::DateTimeArray(d) => d.into_iter().collect(),
+            AstarteData::DateTimeArray(d) => d.into_iter().map(timestamp_to_bson).collect(),
         }
     }
 }
@@ -169,7 +169,7 @@ impl TryFrom<BsonConverter> for AstarteData {
                 )),
             },
             MappingType::DateTime => match value.bson {
-                Bson::DateTime(val) => Ok(AstarteData::from(val.to_chrono())),
+                Bson::DateTime(val) => Ok(AstarteData::from(bson_to_timestamp(val))),
                 _ => Err(Error::with(TypeError::InvalidType, "for DateTime mapping")),
             },
             MappingType::DoubleArray => value.try_into_array(ArrayType::Double),

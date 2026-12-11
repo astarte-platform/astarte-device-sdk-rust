@@ -398,12 +398,12 @@ mock! {
         fn deserialize_individual<'a>(
             self,
             mapping: &interfaces::MappingRef<'a, astarte_interfaces::DatastreamIndividual> ,
-        ) -> Result<(crate::AstarteData, Option<crate::Timestamp>), AstarteError>;
+        ) -> Result<(crate::AstarteData, Option<jiff::Timestamp>), AstarteError>;
 
         fn deserialize_object<'a>(
             self,
             object: &astarte_interfaces::DatastreamObject,
             path: &astarte_interfaces::MappingPath<'a> ,
-        ) -> Result<(crate::aggregate::AstarteObject, Option<crate::Timestamp>), AstarteError>;
+        ) -> Result<(crate::aggregate::AstarteObject, Option<jiff::Timestamp>), AstarteError>;
     }
 }

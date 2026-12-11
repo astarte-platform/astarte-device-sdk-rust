@@ -20,8 +20,8 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use astarte_device_sdk::Timestamp;
 use astarte_device_sdk::transport::mqtt::{Credential, MqttArgs};
-use chrono::Utc;
 use clap::Parser;
 use eyre::{Context, OptionExt};
 use serde::Deserialize;
@@ -97,7 +97,7 @@ where
                 "org.astarte-platform.rust.examples.object-datastream.DeviceDatastream",
                 "/23",
                 data.try_into().unwrap(),
-                Utc::now(),
+                Timestamp::now(),
             )
             .await?;
 

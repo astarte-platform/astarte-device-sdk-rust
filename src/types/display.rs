@@ -1,6 +1,6 @@
 // This file is part of Astarte.
 //
-// Copyright 2025 SECO Mind Srl
+// Copyright 2025, 2026 SECO Mind Srl
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -35,11 +35,7 @@ impl Display for AstarteData {
             AstarteData::LongInteger(v) => v.fmt(f),
             AstarteData::String(v) => v.fmt(f),
             AstarteData::BinaryBlob(items) => Base64Display::new(items, &BASE64).fmt(f),
-            AstarteData::DateTime(date_time) => date_time
-                .format_with_items(std::iter::once(chrono::format::Item::Fixed(
-                    chrono::format::Fixed::RFC3339,
-                )))
-                .fmt(f),
+            AstarteData::DateTime(date_time) => date_time.fmt(f),
             AstarteData::DoubleArray(floats) => fmt_iter(floats, f),
             AstarteData::IntegerArray(items) => fmt_iter(items, f),
             AstarteData::BooleanArray(items) => fmt_iter(items, f),
@@ -55,16 +51,7 @@ impl Display for AstarteData {
 
                 fmt_iter(iter, f)
             }
-            AstarteData::DateTimeArray(date_times) => {
-                // Escape the strings
-                let iter = date_times.iter().map(|date| {
-                    date.format_with_items(std::iter::once(chrono::format::Item::Fixed(
-                        chrono::format::Fixed::RFC3339,
-                    )))
-                });
-
-                fmt_iter(iter, f)
-            }
+            AstarteData::DateTimeArray(date_times) => fmt_iter(date_times, f),
         }
     }
 }
@@ -154,7 +141,7 @@ mod tests {
                     assert_eq!(format!("{case}"), "AQIDBA==");
                 }
                 AstarteData::DateTime(_) => {
-                    assert_eq!(format!("{case}"), "2021-07-29T17:46:48+00:00");
+                    assert_eq!(format!("{case}"), "2021-07-29T17:46:48Z");
                 }
                 AstarteData::DoubleArray(_) => {
                     assert_eq!(format!("{case}"), "[1.3, 2.6, 3.1, 4]");
@@ -186,11 +173,11 @@ mod tests {
                 AstarteData::DateTimeArray(_) => {
                     assert_eq!(
                         format!("{case}"),
-                        r#"[2021-07-29T17:46:48+00:00, 2021-01-25T13:20:08+00:00]"#
+                        r#"[2021-07-29T17:46:48Z, 2021-01-25T13:20:08Z]"#
                     );
                     assert_eq!(
                         format!("{case:#}"),
-                        "[\n  2021-07-29T17:46:48+00:00,\n  2021-01-25T13:20:08+00:00,\n]\n"
+                        "[\n  2021-07-29T17:46:48Z,\n  2021-01-25T13:20:08Z,\n]\n"
                     );
                 }
             }
