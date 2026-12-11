@@ -281,7 +281,7 @@ mod tests {
     use astarte_interfaces::interface::Retention;
     use astarte_interfaces::schema::Reliability;
     use astarte_interfaces::{MappingPath, Properties};
-    use chrono::Utc;
+    use jiff::Timestamp;
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;
 
@@ -423,7 +423,7 @@ mod tests {
                     reliability: Reliability::Guaranteed,
                     retention: Retention::Volatile { expiry: None },
                     data: AstarteData::try_from(42.0).unwrap(),
-                    timestamp: Some(Utc::now()),
+                    timestamp: Some(Timestamp::now()),
                 },
             )
             .await;
@@ -477,7 +477,7 @@ mod tests {
                     reliability: Reliability::Guaranteed,
                     retention: Retention::Stored { expiry: None },
                     data: AstarteData::try_from(42.0).unwrap(),
-                    timestamp: Some(Utc::now()),
+                    timestamp: Some(Timestamp::now()),
                 },
                 &[1, 2, 3, 4],
                 true,
@@ -529,7 +529,7 @@ mod tests {
                     reliability: Reliability::Guaranteed,
                     retention: Retention::Volatile { expiry: None },
                     data: AstarteData::try_from(42.0).unwrap(),
-                    timestamp: Some(Utc::now()),
+                    timestamp: Some(Timestamp::now()),
                 },
             )
             .await;
@@ -584,7 +584,7 @@ mod tests {
                     reliability: Reliability::Guaranteed,
                     retention: Retention::Stored { expiry: None },
                     data: AstarteData::try_from(42.0).unwrap(),
-                    timestamp: Some(Utc::now()),
+                    timestamp: Some(Timestamp::now()),
                 },
                 &[1, 2, 3, 4],
                 true,

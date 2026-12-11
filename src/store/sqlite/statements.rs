@@ -490,9 +490,10 @@ fn opt_updated_at_to_i64(opt: Option<UpdatedAt>) -> (Option<i64>, Option<i64>, O
 }
 
 fn updated_at_to_i64(updated_at: UpdatedAt) -> (i64, i64, i64) {
+    let timestamp = updated_at.timestamp();
     (
-        updated_at.timestamp().timestamp(),
-        i64::from(updated_at.timestamp().timestamp_subsec_nanos()),
+        updated_at.timestamp().as_second(),
+        i64::from(timestamp.subsec_nanosecond()),
         i64::from(updated_at.counter()),
     )
 }

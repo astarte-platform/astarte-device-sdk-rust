@@ -21,7 +21,7 @@ use std::pin::pin;
 use astarte_device_error::{Error, ResultExt, WrapError};
 use astarte_interfaces::interface::InterfaceTypeAggregation;
 use astarte_interfaces::{DatastreamIndividual, DatastreamObject, MappingPath, Properties, Schema};
-use chrono::Utc;
+use jiff::Timestamp;
 use tracing::{debug, error, info, instrument, warn};
 
 use crate::error::{AstarteError, ErrorKind, InterfaceError};
@@ -30,7 +30,7 @@ use crate::logging::security::{SecurityEvent, notify_security_event};
 use crate::state::ConnectionState;
 use crate::store::{Prop, StoreCapabilities};
 use crate::transport::Decode;
-use crate::{DeviceEvent, Timestamp, Value};
+use crate::{DeviceEvent, Value};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ConnectionCtx<'a, S> {
@@ -267,15 +267,15 @@ fn validate_timestamp(
     interface_name: &str,
     path: &str,
     explicit_timestamp: bool,
-    timestamp: Option<chrono::DateTime<chrono::Utc>>,
+    timestamp: Option<Timestamp>,
 ) -> Result<Timestamp, AstarteError> {
     match (timestamp, explicit_timestamp) {
-        (None, false) => Ok(Utc::now()),
+        (None, false) => Ok(Timestamp::now()),
         (Some(timestamp), true) => Ok(timestamp),
         (Some(_), false) => {
             warn!("received timestamp on interface without `explicit_timestamp`, ignoring");
 
-            Ok(Utc::now())
+            Ok(Timestamp::now())
         }
         (None, true) => {
             error!("missing timestamp on interface with `explicit_timestamp`");
@@ -287,7 +287,7 @@ fn validate_timestamp(
                 )
                 .set_ctx(format!("for {interface_name}{path}")))
             } else {
-                Ok(Utc::now())
+                Ok(Timestamp::now())
             }
         }
     }

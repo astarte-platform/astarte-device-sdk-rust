@@ -18,12 +18,13 @@
 
 //! Event returned form the loop.
 
+use jiff::Timestamp;
 use std::fmt::Display;
 
+use crate::AstarteData;
 use crate::aggregate::AstarteObject;
 use crate::error::InterfaceError;
 use crate::types::TypeError;
-use crate::{AstarteData, Timestamp};
 
 /// Astarte device event data structure.
 ///
@@ -373,14 +374,14 @@ impl Display for DeviceStatus {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use jiff::Timestamp;
     use pretty_assertions::assert_eq;
 
     use super::*;
 
     #[test]
     fn should_increase_coverage() {
-        let timestamp = Utc::now();
+        let timestamp = Timestamp::now();
         let individual = AstarteData::Integer(42);
         let val = Value::Individual {
             data: individual.clone(),
@@ -484,7 +485,7 @@ mod tests {
                 path: "/sensor".to_string(),
                 data: Value::Object {
                     data,
-                    timestamp: Utc::now(),
+                    timestamp: Timestamp::now(),
                 },
             };
 
@@ -554,7 +555,7 @@ mod tests {
                 path: "/sensor".to_string(),
                 data: Value::Object {
                     data,
-                    timestamp: Utc::now(),
+                    timestamp: Timestamp::now(),
                 },
             };
 
@@ -579,7 +580,7 @@ mod tests {
                 path: "/sensor/luminosity".to_string(),
                 data: Value::Individual {
                     data: 42i32.into(),
-                    timestamp: Utc::now(),
+                    timestamp: Timestamp::now(),
                 },
             };
 
@@ -594,7 +595,7 @@ mod tests {
                 path: "/sensor/temperature".to_string(),
                 data: Value::Individual {
                     data: AstarteData::try_from(3.0).unwrap(),
-                    timestamp: Utc::now(),
+                    timestamp: Timestamp::now(),
                 },
             };
 

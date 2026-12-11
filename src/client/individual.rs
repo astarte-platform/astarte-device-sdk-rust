@@ -20,14 +20,15 @@
 
 use astarte_device_error::ResultExt;
 use astarte_interfaces::MappingPath;
+use jiff::Timestamp;
 use tracing::{debug, instrument};
 
+use crate::AstarteData;
 use crate::builder::ConnectionConfig;
 use crate::error::{AstarteError, ErrorKind};
 use crate::store::StoreCapabilities;
 use crate::transport::Encode;
 use crate::validate::individual::ValidatedIndividual;
-use crate::{AstarteData, Timestamp};
 
 use super::DeviceClient;
 
@@ -71,7 +72,7 @@ mod tests {
 
     use astarte_interfaces::interface::Retention;
     use astarte_interfaces::schema::Reliability;
-    use chrono::Utc;
+    use jiff::Timestamp;
     use mockall::{Sequence, predicate};
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;
@@ -97,7 +98,7 @@ mod tests {
 
         let path = "/integer_endpoint";
         let value = 42;
-        let timestamp = Utc::now();
+        let timestamp = Timestamp::now();
 
         client
             .send_individual_with_timestamp(
@@ -259,7 +260,7 @@ mod tests {
 
         let path = "/integer_endpoint";
         let value = 42;
-        let timestamp = Utc::now();
+        let timestamp = Timestamp::now();
 
         // No expects on sender since discard
         client

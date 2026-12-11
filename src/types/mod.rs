@@ -6,7 +6,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
 //
-//    http://www.apache.org/licenses/LICENSE-2.0
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
@@ -26,9 +26,8 @@ use std::ops::Deref;
 use astarte_device_error::Error;
 use astarte_interfaces::schema::MappingType;
 use bson::Bson;
+use jiff::Timestamp;
 use serde::Serialize;
-
-use crate::Timestamp;
 
 use self::de::{ArrayType, bson_array};
 
@@ -262,9 +261,9 @@ impl AstarteData {
                 .map(AstarteData::from)
             }
             ArrayType::DateTime => {
-                // Manually convert to chrono
+                // Manually convert to jiff
                 bson_array(array, |b| match b {
-                    Bson::DateTime(d) => Some(d.to_chrono()),
+                    Bson::DateTime(d) => Some(d.to_jiff()),
                     _ => None,
                 })
                 .map(AstarteData::from)
@@ -402,13 +401,13 @@ impl_type_conversion_traits!({
     (bool, Boolean),
     (Double, Double),
     (Vec<u8>, BinaryBlob),
-    (chrono::DateTime<chrono::Utc>, DateTime),
+    (Timestamp, DateTime),
     (Vec<i32>, IntegerArray),
     (Vec<i64>, LongIntegerArray),
     (Vec<bool>, BooleanArray),
     (Vec<String>, StringArray),
     (Vec<Vec<u8>>, BinaryBlobArray),
-    (Vec<chrono::DateTime<chrono::Utc>>, DateTimeArray),
+    (Vec<Timestamp>, DateTimeArray),
     (Vec<Double>, DoubleArray),
 });
 
@@ -489,7 +488,6 @@ impl PartialEq<Double> for f64 {
 #[cfg(test)]
 pub(crate) mod test {
     use astarte_test_utils::with_insta;
-    use chrono::{DateTime, TimeZone, Utc};
     use insta::assert_snapshot;
     use pretty_assertions::assert_eq;
 
@@ -503,7 +501,7 @@ pub(crate) mod test {
             AstarteData::LongInteger(42),
             AstarteData::String("hello".to_string()),
             AstarteData::BinaryBlob(vec![1, 2, 3, 4]),
-            AstarteData::DateTime(TimeZone::timestamp_opt(&Utc, 1627580808, 0).unwrap()),
+            AstarteData::DateTime(Timestamp::from_second(1627580808).unwrap()),
             AstarteData::DoubleArray(
                 [1.3, 2.6, 3.1, 4.0]
                     .map(|v| Double::try_from(v).unwrap())
@@ -515,8 +513,8 @@ pub(crate) mod test {
             AstarteData::StringArray(vec!["Hello".to_string(), " world!".to_string()]),
             AstarteData::BinaryBlobArray(vec![vec![1, 2, 3, 4], vec![4, 4, 1, 4]]),
             AstarteData::DateTimeArray(vec![
-                TimeZone::timestamp_opt(&Utc, 1627580808, 0).unwrap(),
-                TimeZone::timestamp_opt(&Utc, 1611580808, 0).unwrap(),
+                Timestamp::from_second(1627580808).unwrap(),
+                Timestamp::from_second(1611580808).unwrap(),
             ]),
         ]
     }
@@ -651,7 +649,7 @@ pub(crate) mod test {
                     bool::try_from(case).unwrap_err()
                 }
                 AstarteData::DateTime(value) => {
-                    let inv: DateTime<Utc> = case.clone().try_into().unwrap();
+                    let inv: Timestamp = case.clone().try_into().unwrap();
                     assert_eq!(inv, value);
                     let conv = AstarteData::from(value);
                     assert_eq!(conv, case);
@@ -700,7 +698,7 @@ pub(crate) mod test {
                     bool::try_from(case).unwrap_err()
                 }
                 AstarteData::DateTimeArray(value) => {
-                    let inv: Vec<DateTime<Utc>> = case.clone().try_into().unwrap();
+                    let inv: Vec<Timestamp> = case.clone().try_into().unwrap();
                     assert_eq!(inv, value);
                     let conv = AstarteData::from(value);
                     assert_eq!(conv, case);

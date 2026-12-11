@@ -1,12 +1,12 @@
 // This file is part of Astarte.
 //
-// Copyright 2023 - 2025 SECO Mind Srl
+// Copyright 2023-2026 SECO Mind Srl
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
 //
-//    http://www.apache.org/licenses/LICENSE-2.0
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
@@ -16,21 +16,19 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+use jiff::Timestamp;
 use std::future::Future;
 use std::str::FromStr;
 use std::time::Duration;
 
 use base64::Engine;
 use base64::prelude::*;
-use chrono::{DateTime, Utc};
 use eyre::bail;
 use eyre::eyre;
 
 use astarte_device_sdk::types::AstarteData;
 use serde_json::Value;
 use tracing::warn;
-
-pub type Timestamp = DateTime<Utc>;
 
 pub fn base64_decode<T>(input: T) -> Result<Vec<u8>, base64::DecodeError>
 where
@@ -46,8 +44,8 @@ where
     BASE64_STANDARD.encode(input)
 }
 
-pub fn timestamp_from_rfc3339(input: &str) -> chrono::ParseResult<Timestamp> {
-    DateTime::parse_from_rfc3339(input).map(|d| d.to_utc())
+pub fn timestamp_from_rfc3339(input: &str) -> eyre::Result<Timestamp> {
+    Ok(Timestamp::from_str(input)?)
 }
 
 /// Retry the future multiple times
@@ -149,7 +147,7 @@ pub(crate) fn convert_type_to_json(data: &AstarteData) -> serde_json::Value {
         AstarteData::LongInteger(v) => Value::from(*v),
         AstarteData::String(v) => Value::from(v.as_str()),
         AstarteData::BinaryBlob(v) => Value::from(base64_encode(v)),
-        AstarteData::DateTime(v) => Value::from(v.to_rfc3339()),
+        AstarteData::DateTime(v) => Value::from(v.to_string()),
         AstarteData::DoubleArray(v) => {
             Value::from(v.iter().map(|v| f64::from(*v)).collect::<Vec<f64>>())
         }
@@ -161,7 +159,7 @@ pub(crate) fn convert_type_to_json(data: &AstarteData) -> serde_json::Value {
             Value::from(v.iter().map(base64_encode).collect::<Vec<String>>())
         }
         AstarteData::DateTimeArray(v) => {
-            Value::from(v.iter().map(|d| d.to_rfc3339()).collect::<Vec<String>>())
+            Value::from(v.iter().map(|d| d.to_string()).collect::<Vec<String>>())
         }
     }
 }

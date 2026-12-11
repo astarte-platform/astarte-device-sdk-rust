@@ -19,18 +19,19 @@
 use std::cmp::Ordering;
 use std::iter::{FusedIterator, Peekable};
 
+use crate::AstarteData;
 use crate::aggregate::AstarteObject;
 use crate::client::ClientPacket;
 use crate::error::{AstarteError, ErrorKind, InterfaceError};
 use crate::retention::{Id, RetentionId, StoredRetention, StoredRetentionExt};
 use crate::transport::Encode;
-use crate::{AstarteData, Timestamp};
 use astarte_device_error::{Error, ResultExt};
 use astarte_interfaces::interface::Retention;
 use astarte_interfaces::schema::{Ownership, Reliability};
 use astarte_interfaces::{
     DatastreamObject, DatastreamObjectMapping, InterfaceMapping, MappingPath, Schema,
 };
+use jiff::Timestamp;
 use tracing::trace;
 
 use super::{Validated, validate_timestamp};

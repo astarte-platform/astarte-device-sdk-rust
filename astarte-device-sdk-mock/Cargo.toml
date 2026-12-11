@@ -32,5 +32,5 @@ description = "Mock implementation of the traits in the astarte-device-sdk"
 
 [dependencies]
 astarte-device-sdk = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 mockall = { workspace = true }

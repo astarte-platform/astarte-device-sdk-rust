@@ -27,10 +27,10 @@ use astarte_interfaces::{
     DatastreamIndividual, DatastreamObject, InterfaceMapping, MappingPath, Properties, Schema,
 };
 use bson::Bson;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tracing::{error, trace, warn};
 
-use crate::Timestamp;
 use crate::aggregate::AstarteObject;
 use crate::interfaces::MappingRef;
 use crate::types::de::BsonConverter;
@@ -61,7 +61,7 @@ impl Display for PayloadError {
 /// Used to serialize to the correct type
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) struct BsonTimestamp(
-    #[serde(with = "bson::serde_helpers::datetime::FromChrono04DateTime")] pub(crate) Timestamp,
+    #[serde(with = "bson::serde_helpers::datetime::FromJiff02Timestamp")] pub(crate) Timestamp,
 );
 
 /// The payload of an MQTT message.
@@ -225,11 +225,9 @@ mod test {
     use astarte_interfaces::schema::MappingType;
     use astarte_test_utils::Hexdump;
     use astarte_test_utils::with_insta;
-    use chrono::{DateTime, Utc};
+
     use pretty_assertions::assert_eq;
     use std::str::FromStr;
-
-    use chrono::TimeZone;
 
     use crate::types::Double;
     use crate::validate::individual::ValidatedIndividual;
@@ -271,7 +269,7 @@ mod test {
             AstarteData::LongInteger(45543543534_i64),
             AstarteData::String("hello".into()),
             AstarteData::BinaryBlob(b"hello".to_vec()),
-            AstarteData::DateTime(TimeZone::timestamp_opt(&Utc, 1627580808, 0).unwrap()),
+            AstarteData::DateTime(Timestamp::from_second(1627580808).unwrap()),
             AstarteData::DoubleArray(
                 [1.2, 3.4, 5.6, 7.8]
                     .map(|v| Double::try_from(v).unwrap())
@@ -283,9 +281,9 @@ mod test {
             AstarteData::StringArray(vec!["hello".to_owned(), "world".to_owned()]),
             AstarteData::BinaryBlobArray(vec![b"hello".to_vec(), b"world".to_vec()]),
             AstarteData::DateTimeArray(vec![
-                TimeZone::timestamp_opt(&Utc, 1627580808, 0).unwrap(),
-                TimeZone::timestamp_opt(&Utc, 1627580809, 0).unwrap(),
-                TimeZone::timestamp_opt(&Utc, 1627580810, 0).unwrap(),
+                Timestamp::from_second(1627580808).unwrap(),
+                Timestamp::from_second(1627580809).unwrap(),
+                Timestamp::from_second(1627580810).unwrap(),
             ]),
         ];
 
@@ -299,7 +297,7 @@ mod test {
             let validated = ValidatedIndividual::validate(
                 mapping,
                 ty.clone(),
-                Some(TimeZone::timestamp_opt(&Utc, 1627580808, 0).unwrap()),
+                Some(Timestamp::from_second(1627580808).unwrap()),
             )
             .unwrap();
 
@@ -322,7 +320,7 @@ mod test {
             AstarteData::LongInteger(45543543534_i64),
             AstarteData::String("hello".into()),
             AstarteData::BinaryBlob(b"hello".to_vec()),
-            AstarteData::DateTime(TimeZone::timestamp_opt(&Utc, 1627580808, 0).unwrap()),
+            AstarteData::DateTime(Timestamp::from_second(1627580808).unwrap()),
             AstarteData::try_from(vec![1.2, 3.4, 5.6, 7.8]).unwrap(),
             AstarteData::IntegerArray(vec![1, 3, 5, 7]),
             AstarteData::BooleanArray(vec![true, false, true, true]),
@@ -330,9 +328,9 @@ mod test {
             AstarteData::StringArray(vec!["hello".to_owned(), "world".to_owned()]),
             AstarteData::BinaryBlobArray(vec![b"hello".to_vec(), b"world".to_vec()]),
             AstarteData::DateTimeArray(vec![
-                TimeZone::timestamp_opt(&Utc, 1627580808, 0).unwrap(),
-                TimeZone::timestamp_opt(&Utc, 1627580809, 0).unwrap(),
-                TimeZone::timestamp_opt(&Utc, 1627580810, 0).unwrap(),
+                Timestamp::from_second(1627580808).unwrap(),
+                Timestamp::from_second(1627580809).unwrap(),
+                Timestamp::from_second(1627580810).unwrap(),
             ]),
         ];
 
@@ -350,7 +348,7 @@ mod test {
 
         let path = MappingPath::try_from(base_path).unwrap();
 
-        let timestamp = Some(DateTime::from_timestamp_millis(42).unwrap());
+        let timestamp = Some(Timestamp::from_millisecond(42).unwrap());
         let validated =
             ValidatedObject::validate(&interface, &path, data.clone(), timestamp).unwrap();
         let buf = serialize_object(&validated.data, validated.timestamp).unwrap();
@@ -386,7 +384,7 @@ mod test {
         let mapping = MappingRef::new(&interface, &path).unwrap();
 
         let og_value = AstarteData::LongInteger(3600);
-        let timestamp = Some(DateTime::from_timestamp_millis(42).unwrap());
+        let timestamp = Some(Timestamp::from_millisecond(42).unwrap());
         let validated =
             ValidatedIndividual::validate(mapping, og_value.clone(), timestamp).unwrap();
         let buf = serialize_individual(&validated.data, validated.timestamp).unwrap();

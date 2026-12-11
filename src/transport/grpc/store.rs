@@ -32,7 +32,7 @@ use astarte_interfaces::Properties;
 use astarte_interfaces::Schema;
 use astarte_interfaces::schema::Ownership;
 use astarte_message_hub_proto::PropertyFilter;
-use chrono::Utc;
+use jiff::Timestamp;
 use tokio::sync::Mutex;
 use tracing::error;
 
@@ -94,7 +94,7 @@ impl<S> GrpcStore<S> {
                                     property.version_major(),
                                     property.ownership(),
                                     // TODO: this should be received from the server
-                                    UpdatedAt::new(Utc::now(), 0),
+                                    UpdatedAt::new(Timestamp::now(), 0),
                                 )
                             })
                     })
@@ -334,6 +334,7 @@ mod test {
     use astarte_message_hub_proto::PropertyIdentifier;
     use astarte_message_hub_proto::tonic;
     use astarte_message_hub_proto_mock::mockall::{Sequence, predicate};
+    use jiff::Timestamp;
 
     use super::GrpcStore;
     use super::MsgHubClient;
@@ -461,7 +462,7 @@ mod test {
             value: value.clone(),
             interface_major: 0,
             ownership: Ownership::Server,
-            updated_at: super::UpdatedAt::new(chrono::Utc::now(), 0),
+            updated_at: super::UpdatedAt::new(Timestamp::now(), 0),
         };
         let server_prop_mapping = PropertyMapping {
             interface_name: E2E_SERVER_PROPERTY_NAME,
@@ -476,7 +477,7 @@ mod test {
             value: value.clone(),
             interface_major: 0,
             ownership: Ownership::Device,
-            updated_at: super::UpdatedAt::new(chrono::Utc::now(), 0),
+            updated_at: super::UpdatedAt::new(Timestamp::now(), 0),
         };
         let device_prop_mapping = PropertyMapping {
             interface_name: E2E_DEVICE_PROPERTY_NAME,
@@ -498,7 +499,7 @@ mod test {
         grpc_store
             .unset_prop(
                 &server_prop_mapping,
-                super::UpdatedAt::new(chrono::Utc::now(), 0),
+                super::UpdatedAt::new(Timestamp::now(), 0),
             )
             .await
             .unwrap();
@@ -506,7 +507,7 @@ mod test {
         grpc_store
             .unset_prop(
                 &device_prop_mapping,
-                super::UpdatedAt::new(chrono::Utc::now(), 0),
+                super::UpdatedAt::new(Timestamp::now(), 0),
             )
             .await
             .unwrap();
