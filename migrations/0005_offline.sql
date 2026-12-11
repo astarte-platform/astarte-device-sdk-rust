@@ -13,16 +13,17 @@ CREATE TABLE IF NOT EXISTS propcache_v2 (
     UNIQUE (updated_at, updated_at_nanos, updated_at_counter),
     PRIMARY KEY (interface, path)
 ) STRICT;
-INSERT INTO propcache_v2 (
-    interface,
-    path,
-    value,
-    type,
-    interface_major,
-    ownership,
-    updated_at,
-    updated_at_counter
-)
+INSERT INTO
+    propcache_v2 (
+        interface,
+        path,
+        value,
+        type,
+        interface_major,
+        ownership,
+        updated_at,
+        updated_at_counter
+    )
 SELECT
     interface,
     path,

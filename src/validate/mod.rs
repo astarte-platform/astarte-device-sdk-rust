@@ -21,11 +21,11 @@
 use astarte_device_error::Error;
 use astarte_interfaces::Interface;
 
-use crate::Timestamp;
 use crate::error::InterfaceError;
 use crate::interfaces::ValidatedCollection;
 use crate::retention::RetentionId;
 use crate::transport::RemovedInterface;
+use jiff::Timestamp;
 
 use self::individual::ValidatedIndividual;
 use self::object::ValidatedObject;
@@ -114,7 +114,7 @@ mod tests {
     use astarte_interfaces::{
         DatastreamIndividual, DatastreamObject, Interface, MappingPath, Properties,
     };
-    use chrono::Utc;
+    use jiff::Timestamp;
 
     const DEVICE_DATASTREAM: &str = include_str!(
         "../../e2e-test/interfaces/org.astarte-platform.rust.e2etest.DeviceDatastream.json"
@@ -151,7 +151,8 @@ mod tests {
         let path = MappingPath::try_from("/sensor_1").unwrap();
 
         // Test sending an aggregate (with and without timestamp)
-        ValidatedObject::validate(&object, &path, aggregate.clone(), Some(Utc::now())).unwrap();
+        ValidatedObject::validate(&object, &path, aggregate.clone(), Some(Timestamp::now()))
+            .unwrap();
         let _ = ValidatedObject::validate(&object, &path, aggregate, None).unwrap_err();
     }
 
@@ -164,8 +165,8 @@ mod tests {
         let invalid_key = "gibberish";
         aggregate.insert(invalid_key.to_string(), AstarteData::Boolean(false));
 
-        let err =
-            ValidatedObject::validate(&object, &path, aggregate, Some(Utc::now())).unwrap_err();
+        let err = ValidatedObject::validate(&object, &path, aggregate, Some(Timestamp::now()))
+            .unwrap_err();
 
         assert_eq!(*err.kind(), InterfaceError::MappingNotFound);
     }
@@ -178,7 +179,7 @@ mod tests {
         let path = MappingPath::try_from("/boolean_endpoint").unwrap();
         let mapping = MappingRef::new(interface, &path).unwrap();
 
-        ValidatedIndividual::validate(mapping, AstarteData::Boolean(false), Some(Utc::now()))
+        ValidatedIndividual::validate(mapping, AstarteData::Boolean(false), Some(Timestamp::now()))
             .unwrap();
         // Check timestamp
         let _ =
@@ -192,9 +193,12 @@ mod tests {
         let path = MappingPath::try_from("/boolean_endpoint").unwrap();
         let mapping = MappingRef::new(&interface, &path).unwrap();
 
-        let err =
-            ValidatedIndividual::validate(mapping, AstarteData::Integer(42), Some(Utc::now()))
-                .unwrap_err();
+        let err = ValidatedIndividual::validate(
+            mapping,
+            AstarteData::Integer(42),
+            Some(Timestamp::now()),
+        )
+        .unwrap_err();
 
         assert_eq!(*err.kind(), InterfaceError::MappingType)
     }
@@ -206,8 +210,11 @@ mod tests {
         let path = MappingPath::try_from("/boolean_endpoint").unwrap();
         let mapping = MappingRef::new(&interface, &path).unwrap();
 
-        let res =
-            ValidatedIndividual::validate(mapping, AstarteData::Boolean(false), Some(Utc::now()));
+        let res = ValidatedIndividual::validate(
+            mapping,
+            AstarteData::Boolean(false),
+            Some(Timestamp::now()),
+        );
         assert!(res.is_err());
     }
 
@@ -218,8 +225,9 @@ mod tests {
 
         aggregate.insert("endpoint1".to_string(), AstarteData::Boolean(false));
 
-        let err = ValidatedObject::validate(&object, &path, aggregate.clone(), Some(Utc::now()))
-            .unwrap_err();
+        let err =
+            ValidatedObject::validate(&object, &path, aggregate.clone(), Some(Timestamp::now()))
+                .unwrap_err();
 
         assert_eq!(*err.kind(), InterfaceError::MappingType, "{err}")
     }
@@ -231,12 +239,13 @@ mod tests {
 
         aggregate.remove("endpoint1").unwrap();
 
-        ValidatedObject::validate(&object, &path, aggregate.clone(), Some(Utc::now())).unwrap();
+        ValidatedObject::validate(&object, &path, aggregate.clone(), Some(Timestamp::now()))
+            .unwrap();
     }
 
     #[test]
     fn check_validate_explicit_timestamp() {
-        let timestamp = Some(Utc::now());
+        let timestamp = Some(Timestamp::now());
         validate_timestamp("name", "path", &timestamp, true).unwrap();
         validate_timestamp("name", "path", &None, false).unwrap();
 

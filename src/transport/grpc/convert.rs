@@ -19,10 +19,10 @@
 //! Contains conversion traits to convert the Astarte types in the protobuf format to the
 //! Astarte types from the Astarte device SDK.
 
+use astarte_device_error::{Error, ResultExt};
+use jiff::Timestamp;
 use std::collections::HashMap;
 use std::fmt::Display;
-
-use astarte_device_error::{Error, ResultExt};
 
 use crate::validate::individual::ValidatedIndividual;
 use crate::validate::object::ValidatedObject;
@@ -34,10 +34,8 @@ use astarte_message_hub_proto::{
     AstarteData as ProtoDataWrapper, AstarteDatastreamIndividual, AstarteDatastreamObject,
     AstartePropertyIndividual, prost_types,
 };
-use chrono::{TimeZone, Utc};
 use tracing::error;
 
-use crate::Timestamp;
 use crate::aggregate::AstarteObject;
 use crate::store::{OptStoredProp, StoredProp, UpdatedAt};
 use crate::types::AstarteData;
@@ -95,41 +93,31 @@ pub(crate) fn map_set_stored_properties(
                     prop.version_major,
                     ownership,
                     // TODO: should be received from the server
-                    UpdatedAt::new(Utc::now(), 0),
+                    UpdatedAt::new(Timestamp::now(), 0),
                 )
             }))
         })
         .collect()
 }
 
-/// Converts a [`prost_types::Timestamp`] into a [`chrono::DateTime<Utc>`]
+/// Converts a [`prost_types::Timestamp`] into a [`jiff::Timestamp`]
 pub(crate) fn convert_timestamp(
     timestamp: prost_types::Timestamp,
-) -> Result<crate::Timestamp, Error<MessageHubProtoError>> {
+) -> Result<jiff::Timestamp, Error<MessageHubProtoError>> {
     let val = timestamp.normalized();
 
-    let nanos = val
-        .nanos
-        .try_into()
-        .inspect_err(|_| {
-            error!(%timestamp, "couldn't convert sub nanoseconds");
-        })
-        .unwrap_or(0);
+    Timestamp::new(val.seconds, val.nanos).map_err(|error| {
+        error!(%error, %timestamp, "couldn't convert timestamp");
 
-    chrono::Utc
-        .timestamp_opt(val.seconds, nanos)
-        .earliest()
-        .ok_or(Error::new(MessageHubProtoError::Timestamp))
+        Error::new(MessageHubProtoError::Timestamp)
+    })
 }
 
-/// Converts a [`chrono::DateTime<Utc>`] into a [`prost_types::Timestamp`]
-fn convert_chrono(timestamp: crate::Timestamp) -> prost_types::Timestamp {
-    let nanos = i32::try_from(timestamp.timestamp_subsec_nanos()).unwrap_or(i32::MAX);
-
+/// Converts a [`jiff::Timestamp`] into a [`prost_types::Timestamp`]
+fn convert_jiff(timestamp: jiff::Timestamp) -> prost_types::Timestamp {
     prost_types::Timestamp {
-        seconds: timestamp.timestamp(),
-        // this is always less than i32::MAX
-        nanos,
+        seconds: timestamp.as_second(),
+        nanos: timestamp.subsec_nanosecond(),
     }
 }
 
@@ -178,7 +166,7 @@ impl From<AstarteData> for ProtoDataWrapper {
             AstarteData::LongInteger(value) => ProtoData::LongInteger(value),
             AstarteData::String(value) => ProtoData::String(value),
             AstarteData::BinaryBlob(value) => ProtoData::BinaryBlob(value),
-            AstarteData::DateTime(value) => ProtoData::DateTime(convert_chrono(value)),
+            AstarteData::DateTime(value) => ProtoData::DateTime(convert_jiff(value)),
             AstarteData::DoubleArray(values) => {
                 ProtoData::DoubleArray(astarte_message_hub_proto::AstarteDoubleArray {
                     values: values.into_iter().map(Double::into).collect(),
@@ -204,7 +192,7 @@ impl From<AstarteData> for ProtoDataWrapper {
                 })
             }
             AstarteData::DateTimeArray(values) => {
-                let values = values.into_iter().map(convert_chrono).collect();
+                let values = values.into_iter().map(convert_jiff).collect();
 
                 ProtoData::DateTimeArray(astarte_message_hub_proto::AstarteDateTimeArray { values })
             }
@@ -219,7 +207,7 @@ impl From<AstarteData> for ProtoDataWrapper {
 // For send individual
 impl From<ValidatedIndividual> for astarte_message_hub_proto::AstarteMessage {
     fn from(value: ValidatedIndividual) -> Self {
-        let timestamp = value.timestamp.map(convert_chrono);
+        let timestamp = value.timestamp.map(convert_jiff);
 
         let payload = Some(ProtoPayload::DatastreamIndividual(
             AstarteDatastreamIndividual {
@@ -239,7 +227,7 @@ impl From<ValidatedIndividual> for astarte_message_hub_proto::AstarteMessage {
 // For send object
 impl From<ValidatedObject> for astarte_message_hub_proto::AstarteMessage {
     fn from(value: ValidatedObject) -> Self {
-        let timestamp = value.timestamp.map(convert_chrono);
+        let timestamp = value.timestamp.map(convert_jiff);
 
         let data = value
             .data
@@ -349,7 +337,7 @@ pub(crate) mod test {
     use astarte_message_hub_proto::{
         AstarteDatastreamObject, AstarteMessage, AstartePropertyIndividual, Property,
     };
-    use chrono::Utc;
+    use jiff::Timestamp;
     use pretty_assertions::assert_eq;
     use rstest::rstest;
 
@@ -374,7 +362,7 @@ pub(crate) mod test {
     #[case(AstarteData::LongInteger(42))]
     #[case(AstarteData::String("hello".to_string()))]
     #[case(AstarteData::BinaryBlob(vec![1, 2, 3, 4]))]
-    #[case(AstarteData::DateTime(TimeZone::timestamp_opt(&Utc, 1627580808, 0).unwrap()))]
+    #[case(AstarteData::DateTime(Timestamp::from_second(1627580808).unwrap()))]
     #[case(AstarteData::DoubleArray(
         [1.3, 2.6, 3.1, 4.0]
             .map(|v| Double::try_from(v).unwrap())
@@ -386,8 +374,8 @@ pub(crate) mod test {
     #[case(AstarteData::StringArray(vec!["Hello".to_string(), " world!".to_string()]))]
     #[case(AstarteData::BinaryBlobArray(vec![vec![1, 2, 3, 4], vec![4, 4, 1, 4]]))]
     #[case(AstarteData::DateTimeArray(vec![
-            TimeZone::timestamp_opt(&Utc, 1627580808, 0).unwrap(),
-            TimeZone::timestamp_opt(&Utc, 1611580808, 0).unwrap(),
+            Timestamp::from_second(1627580808).unwrap(),
+            Timestamp::from_second(1611580808).unwrap(),
     ]))]
     fn proto_conversions_success(#[case] exp: AstarteData) {
         let proto = ProtoDataWrapper::from(exp.clone());
@@ -406,7 +394,7 @@ pub(crate) mod test {
             reliability: astarte_interfaces::schema::Reliability::Unique,
             retention: astarte_interfaces::interface::Retention::Discard,
             data: exp_value.clone(),
-            timestamp: Some(Utc::now()),
+            timestamp: Some(Timestamp::now()),
         };
         let astarte_message = AstarteMessage::from(exp.clone());
         assert_eq!(astarte_message.interface_name, exp.interface);
@@ -482,7 +470,7 @@ pub(crate) mod test {
             reliability: astarte_interfaces::schema::Reliability::Unique,
             retention: astarte_interfaces::interface::Retention::Discard,
             data: expected_map.clone(),
-            timestamp: Some(Utc::now()),
+            timestamp: Some(Timestamp::now()),
         };
         let astarte_message = AstarteMessage::from(exp.clone());
         assert_eq!(astarte_message.interface_name, exp.interface);

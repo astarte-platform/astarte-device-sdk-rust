@@ -6,7 +6,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
 //
-//    http://www.apache.org/licenses/LICENSE-2.0
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
@@ -21,7 +21,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use eyre::{Context, bail, ensure, eyre};
 use phoenix_chan::Message;
 use phoenix_chan::tungstenite::http::Uri;
@@ -31,6 +30,8 @@ use tokio::sync::broadcast;
 use tokio::task::JoinSet;
 use tracing::{debug, error, info, instrument, trace};
 use uuid::Uuid;
+
+use jiff::Timestamp;
 
 #[derive(Debug)]
 pub enum Reply {
@@ -338,7 +339,7 @@ pub enum PhxStatus {
 #[derive(Debug, Deserialize)]
 pub struct NewEvent {
     pub device_id: String,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub event: Event,
 }
 

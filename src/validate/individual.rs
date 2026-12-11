@@ -20,13 +20,14 @@ use astarte_device_error::{Error, ResultExt};
 use astarte_interfaces::interface::Retention;
 use astarte_interfaces::schema::{Ownership, Reliability};
 use astarte_interfaces::{DatastreamIndividual, InterfaceMapping, Schema};
+use jiff::Timestamp;
 
+use crate::AstarteData;
 use crate::client::ClientPacket;
 use crate::error::{AstarteError, ErrorKind, InterfaceError};
 use crate::interfaces::MappingRef;
 use crate::retention::{Id, RetentionId, StoredRetention, StoredRetentionExt};
 use crate::transport::Encode;
-use crate::{AstarteData, Timestamp};
 
 use super::{Validated, validate_timestamp};
 

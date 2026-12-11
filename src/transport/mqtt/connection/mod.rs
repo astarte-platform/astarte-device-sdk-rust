@@ -39,6 +39,7 @@ use std::ops::ControlFlow;
 use astarte_device_error::{Error, ResultExt, WrapError};
 use astarte_interfaces::{DatastreamIndividual, DatastreamObject, MappingPath, Properties};
 use bytes::Bytes;
+use jiff::Timestamp;
 use rumqttc::{Event, Packet};
 use tokio::task::JoinHandle;
 use tracing::{debug, error, info, instrument, trace};
@@ -51,7 +52,7 @@ use crate::logging::security::{SecurityEvent, notify_security_event, notify_tls_
 use crate::state::ConnectionState;
 use crate::store::StoreCapabilities;
 use crate::transport::{Decode, Transport};
-use crate::{AstarteData, Timestamp, properties};
+use crate::{AstarteData, properties};
 
 use super::deps::EventLoop;
 use super::error::MqttError;

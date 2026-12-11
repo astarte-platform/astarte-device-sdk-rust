@@ -6,7 +6,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
 //
-//    http://www.apache.org/licenses/LICENSE-2.0
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
@@ -169,7 +169,7 @@ impl TryFrom<BsonConverter> for AstarteData {
                 )),
             },
             MappingType::DateTime => match value.bson {
-                Bson::DateTime(val) => Ok(AstarteData::from(val.to_chrono())),
+                Bson::DateTime(val) => Ok(AstarteData::from(val.to_jiff())),
                 _ => Err(Error::with(TypeError::InvalidType, "for DateTime mapping")),
             },
             MappingType::DoubleArray => value.try_into_array(ArrayType::Double),

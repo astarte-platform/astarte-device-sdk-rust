@@ -124,13 +124,13 @@ astarte-interfaces.workspace = true
 astarte-message-hub-proto = { workspace = true, optional = true }
 async-channel.workspace = true
 base64.workspace = true
-bson = { workspace = true, features = ["chrono-0_4", "serde"] }
+bson = { workspace = true, features = ["jiff-0_2", "serde"] }
 bytes.workspace = true
 cfg-if.workspace = true
-chrono = { workspace = true, features = ["serde"] }
 flate2.workspace = true
 http.workspace = true
 http-body-util.workspace = true
+jiff = { workspace = true, features = ["serde"] }
 mime.workspace = true
 rand = { workspace = true, features = ["sys_rng"] }
 # Use aws-lc-rs to support all PrivateKey types
@@ -206,7 +206,6 @@ base64 = "0.23.1"
 bson = "3.0.0"
 bytes = "1.7.1"
 cfg-if = "1.0.0"
-chrono = "0.4.44"
 clap = "4.5.32"
 color-eyre = "0.6.3"
 darling = "0.24.0"
@@ -215,6 +214,7 @@ flate2 = "1.0.0"
 http = "1.4.0"
 http-body-util = "0.1.2"
 insta = "1.47.2"
+jiff = "0.2"
 mime = "0.3.16"
 mockall = "0.15.0"
 mockito = "1.4.0"

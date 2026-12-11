@@ -20,6 +20,7 @@
 
 use astarte_device_error::ResultExt;
 use astarte_interfaces::MappingPath;
+use jiff::Timestamp;
 use tracing::{info, instrument};
 
 use crate::aggregate::AstarteObject;
@@ -41,7 +42,7 @@ where
         interface_name: &str,
         path: &MappingPath<'_>,
         data: AstarteObject,
-        timestamp: Option<chrono::DateTime<chrono::Utc>>,
+        timestamp: Option<Timestamp>,
     ) -> Result<(), AstarteError>
     where
         S: StoreCapabilities,
@@ -67,7 +68,6 @@ mod tests {
 
     use astarte_interfaces::interface::Retention;
     use astarte_interfaces::schema::Reliability;
-    use chrono::Utc;
     use mockall::{Sequence, predicate};
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;
@@ -94,7 +94,7 @@ mod tests {
 
         let interface = "test.device.object";
         let path = "/sensor_1";
-        let timestamp = Utc::now();
+        let timestamp = Timestamp::now();
 
         let obj = AstarteObject::from_iter(
             [
@@ -285,7 +285,7 @@ mod tests {
 
         let interface = "test.device.object";
         let path = "/sensor_1";
-        let timestamp = Utc::now();
+        let timestamp = Timestamp::now();
 
         let obj = AstarteObject::from_iter(
             [
@@ -530,7 +530,7 @@ mod tests {
 
         let interface = "test.device.object";
         let path = "/sensor_1";
-        let timestamp = Utc::now();
+        let timestamp = Timestamp::now();
 
         let obj = AstarteObject::from_iter(
             [
@@ -562,7 +562,7 @@ mod tests {
         let client = mock_client(&[E2E_DEVICE_DATASTREAM], ConnStatus::Online);
 
         let path = "/sensor_1";
-        let timestamp = Utc::now();
+        let timestamp = Timestamp::now();
 
         let obj = AstarteObject::from_iter(
             [

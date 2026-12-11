@@ -21,7 +21,7 @@
 use std::{io, sync::Arc};
 
 use astarte_device_error::{Error, WrapError};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rustls::ClientConfig;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
@@ -185,7 +185,7 @@ impl ClientAuth {
     ///
     /// Verify if the certificate will be expired after the specified duration
     /// if the certificate can't be read this method returns None.
-    pub(crate) fn validity_not_after(&self) -> Option<DateTime<Utc>> {
+    pub(crate) fn validity_not_after(&self) -> Option<Timestamp> {
         let parsed = match x509_parser::parse_x509_certificate(&self.der) {
             Ok((_remaining, cert)) => cert,
             Err(e) => {
@@ -195,7 +195,7 @@ impl ClientAuth {
             }
         };
 
-        DateTime::from_timestamp(parsed.validity.not_after.timestamp(), 0)
+        Timestamp::from_second(parsed.validity.not_after.timestamp()).ok()
     }
 
     pub(crate) fn pem(&self) -> &str {

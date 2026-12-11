@@ -66,11 +66,11 @@ pub use astarte_device_error;
 #[cfg(feature = "fdo")]
 pub use astarte_device_fdo;
 pub use astarte_interfaces;
-pub use chrono;
+pub use jiff;
 pub use rumqttc;
 
 /// Timestamp returned in the astarte payload
-pub(crate) type Timestamp = chrono::DateTime<chrono::Utc>;
+pub type Timestamp = jiff::Timestamp;
 
 #[cfg(feature = "derive")]
 #[cfg_attr(astarte_device_sdk_docsrs, doc(cfg(feature = "derive")))]

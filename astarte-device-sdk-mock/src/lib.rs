@@ -26,7 +26,7 @@ use astarte_device_sdk::introspection::DeviceIntrospection;
 use astarte_device_sdk::properties::PropAccess;
 use astarte_device_sdk::store::StoredProp;
 use astarte_device_sdk::{AstarteData, Client, Connection, DeviceEvent};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use mockall::mock;
 
 // Export public facing dependencies
@@ -59,7 +59,7 @@ mock! {
             interface_name: &str,
             base_path: &str,
             data: AstarteObject,
-            timestamp: chrono::DateTime<chrono::Utc>,
+            timestamp: Timestamp,
         ) -> Result<(), AstarteError>;
 
         async fn send_object(
@@ -74,7 +74,7 @@ mock! {
             interface_name: &str,
             mapping_path: &str,
             data: AstarteData,
-            timestamp: chrono::DateTime<chrono::Utc>,
+            timestamp: Timestamp,
         ) -> Result<(), AstarteError>;
 
         async fn send_individual(
@@ -99,9 +99,9 @@ mock! {
 
         async fn recv_data(&self) -> Option<DeviceEvent>;
 
-        async fn get_cert_expiry(&self) -> Option<DateTime<Utc>>;
+        async fn get_cert_expiry(&self) -> Option<Timestamp>;
 
-        async fn is_valid_at(&self, check_dt: DateTime<Utc>) -> Option<bool>;
+        async fn is_valid_at(&self, check_dt: Timestamp) -> Option<bool>;
 
         async fn disconnect(&self) -> Result<(), AstarteError>;
 
