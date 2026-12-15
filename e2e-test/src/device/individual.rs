@@ -1,12 +1,12 @@
 // This file is part of Astarte.
 //
-// Copyright 2025 SECO Mind Srl
+// Copyright 2025, 2026 SECO Mind Srl
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
 //
-//    http://www.apache.org/licenses/LICENSE-2.0
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
@@ -19,8 +19,8 @@
 use std::collections::HashMap;
 
 use astarte_device_sdk::{AstarteData, Client};
-use chrono::Utc;
 use eyre::ensure;
+use jiff::Timestamp;
 use tracing::{info, instrument};
 
 use crate::channel::IncomingData;
@@ -100,7 +100,12 @@ where
 
     for (data_path, data) in data {
         client
-            .send_individual_with_timestamp(&interface_name, &data_path, data.clone(), Utc::now())
+            .send_individual_with_timestamp(
+                &interface_name,
+                &data_path,
+                data.clone(),
+                Timestamp::now(),
+            )
             .await?;
 
         let IncomingData {

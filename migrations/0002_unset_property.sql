@@ -8,9 +8,10 @@ CREATE TABLE IF NOT EXISTS propcache_v2 (
     PRIMARY KEY (interface, path)
 );
 
-INSERT OR REPLACE INTO propcache_v2 (
-    interface, path, value, type, interface_major, ownership
-)
+INSERT OR REPLACE INTO
+    propcache_v2 (
+        interface, path, value, type, interface_major, ownership
+    )
 SELECT
     interface,
     path,

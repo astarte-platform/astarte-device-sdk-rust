@@ -30,8 +30,8 @@ use astarte_interfaces::schema::Ownership;
 use astarte_interfaces::{
     DatastreamIndividual, DatastreamObject, Interface, MappingPath, Properties,
 };
+use jiff::Timestamp;
 
-use crate::Timestamp;
 use crate::aggregate::AstarteObject;
 use crate::connection::incoming::ctx::ConnectionCtx;
 use crate::error::AstarteError;

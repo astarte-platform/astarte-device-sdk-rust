@@ -27,7 +27,7 @@ use std::time::Duration;
 use astarte_device_error::{Error, ResultExt, WrapError};
 use astarte_interfaces::schema::{MappingType, Ownership};
 use astarte_interfaces::{Properties, Schema};
-use chrono::{TimeZone, Utc};
+use jiff::Timestamp;
 use rusqlite::ToSql;
 use rusqlite::types::{FromSql, FromSqlError};
 use serde::{Deserialize, Serialize};
@@ -328,13 +328,13 @@ impl TryFrom<StoredRecord> for OptStoredProp {
             None => None,
         };
 
-        let timestamp = Utc
-            .timestamp_opt(record.updated_at, record.updated_at_nanos)
-            .earliest()
-            .ok_or(Error::with(
-                SqliteError::Conversion,
-                "for updated_at timestamp out of range",
-            ))?;
+        let nanos = i32::try_from(record.updated_at_nanos)
+            .wrap_err_msg(SqliteError::Conversion, "for updated_at_nanos out of range")?;
+
+        let timestamp = Timestamp::new(record.updated_at, nanos).wrap_err_msg(
+            SqliteError::Conversion,
+            "for updated_at timestamp out of range",
+        )?;
 
         Ok(Self {
             interface: record.interface,
@@ -807,6 +807,7 @@ mod tests {
     use super::*;
     use crate::state::Context;
     use crate::store::tests::{prop_to_stored_prop, test_property_store};
+    use jiff::Timestamp;
 
     #[tokio::test]
     async fn test_sqlite_store() {
@@ -892,7 +893,7 @@ mod tests {
                 value: AstarteData::BinaryBlob(vec![1; usize::try_from(page_size).unwrap() * 3]),
                 interface_major: 0,
                 ownership: Ownership::Device,
-                updated_at: UpdatedAt::new(Utc::now(), 0),
+                updated_at: UpdatedAt::new(Timestamp::now(), 0),
             })
             .await
             .unwrap();
@@ -948,7 +949,7 @@ mod tests {
                 value: AstarteData::BinaryBlob(vec![1; size]),
                 interface_major: 0,
                 ownership: Ownership::Device,
-                updated_at: UpdatedAt::new(Utc::now(), 0),
+                updated_at: UpdatedAt::new(Timestamp::now(), 0),
             })
             .await
             .unwrap_err();
@@ -1153,7 +1154,7 @@ mod tests {
                 value: AstarteData::Integer(i),
                 interface_major: 0,
                 ownership: Ownership::Device,
-                updated_at: UpdatedAt::new(Utc::now(), 0),
+                updated_at: UpdatedAt::new(Timestamp::now(), 0),
             };
 
             let meta = db.store_prop(prop).await.unwrap();

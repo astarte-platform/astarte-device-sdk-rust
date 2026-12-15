@@ -56,7 +56,7 @@ pub(crate) mod test {
 
     use astarte_device_error::Error;
     use astarte_interfaces::{DatastreamIndividual, Interface, MappingPath};
-    use chrono::Utc;
+    use jiff::Timestamp;
     use mockall::{Sequence, predicate};
     use rumqttc::{AckOfPub, QoS, Resolver, SubAck, Token, UnsubAck};
     use sync_wrapper::SyncWrapper;
@@ -666,7 +666,7 @@ pub(crate) mod test {
         let path = MappingPath::try_from("/integer_endpoint").unwrap();
         let interface = DatastreamIndividual::from_str(E2E_DEVICE_DATASTREAM).unwrap();
         let mapping = MappingRef::new(&interface, &path).unwrap();
-        let timestamp = Utc::now();
+        let timestamp = Timestamp::now();
         let value = AstarteData::Integer(42);
 
         client

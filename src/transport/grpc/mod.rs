@@ -41,6 +41,7 @@ use astarte_message_hub_proto::{
     astarte_message::Payload as ProtoPayload, message_hub_event::Event,
 };
 use bytes::Bytes;
+use jiff::Timestamp;
 use sync_wrapper::SyncWrapper;
 use tracing::{error, trace, warn};
 use uuid::Uuid;
@@ -52,7 +53,6 @@ use self::store::GrpcStore;
 use super::{
     Decode, Encode, Introspection, RemovedInterface, Sender, Transport, ValidatedProperty,
 };
-use crate::Timestamp;
 use crate::aggregate::AstarteObject;
 use crate::builder::{BuildConfig, ConnectionConfig};
 use crate::connection::incoming::ctx::ConnectionCtx;
@@ -895,7 +895,7 @@ mod test {
     use astarte_message_hub_proto::{AstarteDatastreamObject, AstartePropertyIndividual, tonic};
 
     use astarte_message_hub_proto_mock::mockall::{Sequence, predicate};
-    use chrono::Utc;
+    use jiff::Timestamp;
     use pretty_assertions::assert_eq;
     use uuid::uuid;
 
@@ -1255,7 +1255,7 @@ mod test {
         let validated = ValidatedIndividual::validate(
             mapping_ref,
             AstarteData::String(STRING_VALUE.to_string()),
-            Some(Utc::now()),
+            Some(Timestamp::now()),
         )
         .unwrap();
         client.send_individual(validated).await.unwrap();
@@ -1294,7 +1294,7 @@ mod test {
             &interface,
             &path,
             MockDeviceObject::mock_object(),
-            Some(Utc::now()),
+            Some(Timestamp::now()),
         )
         .unwrap();
 

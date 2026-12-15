@@ -21,8 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
 
-use chrono::DateTime;
-use chrono::Utc;
+use jiff::Timestamp;
 use rustls::ClientConfig;
 use tokio::sync::Mutex;
 use tokio::sync::RwLock;
@@ -69,7 +68,7 @@ impl Context {
 
     /// Returns the next unique updated_at.
     pub fn next_updated_at(&self) -> store::UpdatedAt {
-        let timestamp = Utc::now();
+        let timestamp = Timestamp::now();
 
         let counter = self.next_counter();
 
@@ -97,7 +96,7 @@ pub struct SharedState<S> {
     pub(crate) retention_ctx: Context,
     pub(crate) interfaces: RwLock<Interfaces>,
     pub(crate) status: tokio::sync::watch::Sender<ConnStatus>,
-    pub(crate) cert_expiry: RwLock<Option<DateTime<Utc>>>,
+    pub(crate) cert_expiry: RwLock<Option<Timestamp>>,
     pub(crate) volatile_store: VolatileStore,
     pub(crate) store: S,
     pub(crate) backoff: Mutex<RandomExponentialIter>,
@@ -177,7 +176,7 @@ impl<S> ClientState<S> {
         }
     }
 
-    pub(crate) async fn cert_expiry(&self) -> Option<DateTime<Utc>> {
+    pub(crate) async fn cert_expiry(&self) -> Option<Timestamp> {
         *self.0.cert_expiry.read().await
     }
 
@@ -238,7 +237,7 @@ impl<S> ConnectionState<S> {
         }
     }
 
-    pub(crate) async fn set_cert_expiry(&self, expiry: Option<DateTime<Utc>>) {
+    pub(crate) async fn set_cert_expiry(&self, expiry: Option<Timestamp>) {
         *self.0.cert_expiry.write().await = expiry;
     }
 

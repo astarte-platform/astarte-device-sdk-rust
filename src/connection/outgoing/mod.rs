@@ -362,7 +362,7 @@ pub(crate) mod tests {
     use astarte_interfaces::Interface;
     use astarte_interfaces::interface::Retention;
     use astarte_interfaces::schema::Reliability;
-    use chrono::Utc;
+    use jiff::Timestamp;
     use mockall::predicate;
 
     use crate::AstarteData;
@@ -422,7 +422,7 @@ pub(crate) mod tests {
             version_major: 0,
             reliability: Reliability::Unreliable,
             retention: Retention::Discard,
-            timestamp: Some(Utc::now()),
+            timestamp: Some(Timestamp::now()),
             data: AstarteData::try_from(42.5).unwrap(),
         };
 
@@ -519,7 +519,7 @@ pub(crate) mod tests {
                 "endpoint1".to_string(),
                 AstarteData::try_from(1.0).unwrap(),
             )]),
-            timestamp: Some(Utc::now()),
+            timestamp: Some(Timestamp::now()),
         };
 
         task.sender

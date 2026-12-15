@@ -26,8 +26,7 @@ use std::num::{NonZero, NonZeroUsize};
 use astarte_device_error::Error;
 use astarte_interfaces::schema::Ownership;
 use astarte_interfaces::{Properties, Schema};
-use chrono::DateTime;
-use chrono::Utc;
+use jiff::Timestamp;
 
 use self::error::StoreError;
 pub use self::sqlite::SqliteStore;
@@ -183,18 +182,18 @@ pub trait PropertyStore: Send + Sync + 'static {
 /// Timestamp with counter for the updated at
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UpdatedAt {
-    timestamp: DateTime<Utc>,
+    timestamp: Timestamp,
     counter: u32,
 }
 
 impl UpdatedAt {
     /// Creates a new updated at
-    pub fn new(timestamp: DateTime<Utc>, counter: u32) -> Self {
+    pub fn new(timestamp: Timestamp, counter: u32) -> Self {
         Self { timestamp, counter }
     }
 
     /// Gets the timestamp
-    pub fn timestamp(&self) -> DateTime<Utc> {
+    pub fn timestamp(&self) -> Timestamp {
         self.timestamp
     }
 
@@ -529,7 +528,6 @@ pub(crate) mod tests {
     };
 
     use astarte_interfaces::Properties;
-    use chrono::{TimeZone, Utc};
     use pretty_assertions::assert_eq;
 
     use super::*;
@@ -1150,7 +1148,7 @@ pub(crate) mod tests {
             AstarteData::LongInteger(45543543534_i64),
             AstarteData::String("hello".into()),
             AstarteData::BinaryBlob(b"hello".to_vec()),
-            AstarteData::DateTime(TimeZone::timestamp_opt(&Utc, 1627580808, 0).unwrap()),
+            AstarteData::DateTime(Timestamp::from_second(1627580808).unwrap()),
             AstarteData::DoubleArray([1.2, 3.4, 5.6, 7.8].map(|v| v.try_into().unwrap()).to_vec()),
             AstarteData::IntegerArray(vec![1, 3, 5, 7]),
             AstarteData::BooleanArray(vec![true, false, true, true]),
@@ -1158,9 +1156,9 @@ pub(crate) mod tests {
             AstarteData::StringArray(vec!["hello".to_owned(), "world".to_owned()]),
             AstarteData::BinaryBlobArray(vec![b"hello".to_vec(), b"world".to_vec()]),
             AstarteData::DateTimeArray(vec![
-                TimeZone::timestamp_opt(&Utc, 1627580808, 0).unwrap(),
-                TimeZone::timestamp_opt(&Utc, 1627580809, 0).unwrap(),
-                TimeZone::timestamp_opt(&Utc, 1627580810, 0).unwrap(),
+                Timestamp::from_second(1627580808).unwrap(),
+                Timestamp::from_second(1627580809).unwrap(),
+                Timestamp::from_second(1627580810).unwrap(),
             ]),
         ];
 

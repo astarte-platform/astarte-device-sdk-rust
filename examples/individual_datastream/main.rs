@@ -23,8 +23,8 @@ use std::{
 };
 
 use astarte_device_sdk::AstarteData;
+use astarte_device_sdk::Timestamp;
 use astarte_device_sdk::transport::mqtt::{Credential, MqttArgs};
-use chrono::Utc;
 use clap::Parser;
 use eyre::{Context, OptionExt};
 use serde::Deserialize;
@@ -90,7 +90,7 @@ where
                 "org.astarte-platform.rust.examples.individual-datastream.DeviceDatastream",
                 "/endpoint1",
                 elapsed.into(),
-                Utc::now(),
+                Timestamp::now(),
             )
             .await?;
         info!("Data sent on endpoint 1, content: {elapsed}");
@@ -104,7 +104,7 @@ where
                 "org.astarte-platform.rust.examples.individual-datastream.DeviceDatastream",
                 "/endpoint2",
                 AstarteData::try_from(elapsed)?,
-                Utc::now(),
+                Timestamp::now(),
             )
             .await?;
         info!("Data sent on endpoint 2, content: {elapsed}");

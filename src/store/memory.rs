@@ -517,7 +517,7 @@ impl From<(&Key, &Value)> for OptStoredProp {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use jiff::Timestamp;
 
     use super::*;
     use crate::store::tests::test_property_store;
@@ -540,7 +540,7 @@ mod tests {
                 value: AstarteData::Integer(i),
                 interface_major: 0,
                 ownership: Ownership::Device,
-                updated_at: UpdatedAt::new(Utc::now(), 0),
+                updated_at: UpdatedAt::new(Timestamp::now(), 0),
             };
 
             let meta = store.store_prop(prop).await.unwrap();

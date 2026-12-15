@@ -124,13 +124,13 @@ astarte-interfaces.workspace = true
 astarte-message-hub-proto = { workspace = true, optional = true }
 async-channel.workspace = true
 base64.workspace = true
-bson = { workspace = true, features = ["chrono-0_4", "serde"] }
+bson = { workspace = true, features = ["serde"] }
 bytes.workspace = true
 cfg-if.workspace = true
-chrono = { workspace = true, features = ["serde"] }
 flate2.workspace = true
 http.workspace = true
 http-body-util.workspace = true
+jiff.workspace = true
 mime.workspace = true
 rand = { workspace = true, features = ["sys_rng"] }
 # Use aws-lc-rs to support all PrivateKey types
@@ -181,10 +181,7 @@ tracing-subscriber = { workspace = true, features = ["env-filter"] }
 
 [lints.rust.unexpected_cfgs]
 level = "warn"
-check-cfg = [
-  "cfg(__coverage)",
-  "cfg(astarte_device_sdk_docsrs)",
-]
+check-cfg = ["cfg(__coverage)", "cfg(astarte_device_sdk_docsrs)"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -206,7 +203,6 @@ base64 = "0.23.1"
 bson = "3.0.0"
 bytes = "1.7.1"
 cfg-if = "1.0.0"
-chrono = "0.4.44"
 clap = "4.5.32"
 color-eyre = "0.6.3"
 darling = "0.24.0"
@@ -215,6 +211,7 @@ flate2 = "1.0.0"
 http = "1.4.0"
 http-body-util = "0.1.2"
 insta = "1.47.2"
+jiff = "1.1.1"
 mime = "0.3.16"
 mockall = "0.15.0"
 mockito = "1.4.0"
@@ -233,9 +230,9 @@ rustls-native-certs = "0.8.1"
 rustls-pemfile = "2.2.0"
 rustls-platform-verifier = "0.7.0"
 rustls-webpki = { version = "0.103.5", default-features = false }
-serde = "1.0.220"
+serde = "1.0.221"
 serde_json = "1.0.85"
-syn = "3.0.0"
+syn = "3.0.3"
 sync_wrapper = "1.0.2"
 tempfile = "3.6.0"
 thiserror = "2.0.12"
