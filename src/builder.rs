@@ -48,6 +48,7 @@ use crate::retry::ExponentialIter;
 use crate::retry::RandomExponentialIter;
 use crate::state::{ConnStatus, ConnectionState, SharedState};
 use crate::store::{PropertyStore, StoreCapabilities};
+use crate::utils::Size;
 
 /// Default capacity of the channels
 ///
@@ -61,6 +62,9 @@ pub const DEFAULT_VOLATILE_CAPACITY: NonZero<usize> = NonZero::new(1000).unwrap(
 
 /// Default capacity for the number of packets w ith retention store to store in memory.
 pub const DEFAULT_STORE_CAPACITY: NonZero<usize> = NonZero::new(1_000_000).unwrap();
+
+/// Default maximum payload size in bytes
+pub const DEFAULT_MAX_PAYLOAD_SIZE: Size = Size::MiB(NonZero::new(1).unwrap());
 
 /// Default connection timeout.
 ///
@@ -107,6 +111,8 @@ pub struct Config {
     pub exponential_backoff_reset: Duration,
     /// Percentage jitter to add to the backoff.
     pub exponential_backoff_jitter: u8,
+    /// Maximum size of a payload sent or stored by the device
+    pub max_payload_size: Size,
 }
 
 impl Default for Config {
@@ -121,6 +127,7 @@ impl Default for Config {
             exponential_backoff_max: DEFAULT_BACKOFF_MAXIMUM_DELAY,
             exponential_backoff_reset: DEFAULT_BACKOFF_RESET_INTERVAL,
             exponential_backoff_jitter: RandomExponentialIter::DEFAULT_RANDOM_JITTER_RANGE,
+            max_payload_size: DEFAULT_MAX_PAYLOAD_SIZE,
         }
     }
 }
@@ -353,6 +360,16 @@ impl<S, C> DeviceBuilder<S, C> {
     /// Values grater than 100 will be clamped to 100.
     pub fn exponential_backoff_jitter(mut self, percentage: u8) -> Self {
         self.config.exponential_backoff_jitter = percentage;
+
+        self
+    }
+
+    /// Set the maximum size in bytes of a payload.
+    ///
+    /// A payload larger than this limit is rejected with [`ErrorKind::Payload`] before it is stored
+    /// or sent. The limit is also applied to the transport (MQTT and gRPC).
+    pub fn max_payload_size(mut self, size: Size) -> Self {
+        self.config.max_payload_size = size;
 
         self
     }
@@ -634,6 +651,22 @@ mod test {
         let builder = DeviceBuilder::new().writable_dir(dir.path());
 
         assert_eq!(builder.config.writable_dir, Some(dir.path().to_owned()))
+    }
+
+    #[test]
+    fn should_set_max_payload_size() {
+        let size = Size::KiB(NonZero::new(2).unwrap());
+
+        let builder = DeviceBuilder::new().max_payload_size(size);
+
+        assert_eq!(builder.config.max_payload_size, size);
+    }
+
+    #[test]
+    fn should_have_default_max_payload_size() {
+        let builder = DeviceBuilder::new();
+
+        assert_eq!(builder.config.max_payload_size, DEFAULT_MAX_PAYLOAD_SIZE);
     }
 
     #[tokio::test]

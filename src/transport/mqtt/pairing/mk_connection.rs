@@ -184,6 +184,11 @@ impl<'a, S> MakeConnection<'a, S> {
 
         mqtt_opts.set_keep_alive(self.keepalive);
 
+        let max_payload_size = self.state.config().max_payload_size.to_bytes_usize();
+        let max_packet_size = max_payload_size.saturating_add(1024);
+
+        mqtt_opts.set_max_packet_size(max_packet_size, max_packet_size);
+
         mqtt_opts.set_transport(transport);
 
         // Set the clean_session since this is the first connection.

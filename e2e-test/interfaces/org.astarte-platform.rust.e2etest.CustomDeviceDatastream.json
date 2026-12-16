@@ -46,6 +46,13 @@
       "explicit_timestamp": true,
       "retention": "stored",
       "reliability": "guaranteed"
+    },
+    {
+      "endpoint": "/storedBinaryblob",
+      "type": "binaryblob",
+      "explicit_timestamp": true,
+      "retention": "stored",
+      "reliability": "guaranteed"
     }
   ]
 }

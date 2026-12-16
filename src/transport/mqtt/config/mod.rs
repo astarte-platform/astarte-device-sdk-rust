@@ -300,9 +300,11 @@ impl ConnectionConfig for Mqtt {
             warn!("Pairing URL doesn't end with `/pairing`")
         }
 
+        let max_payload_size = state.config().max_payload_size;
+
         Ok(BuildConfig {
             state,
-            encoder: MqttEncoder {},
+            encoder: MqttEncoder { max_payload_size },
         })
     }
 
