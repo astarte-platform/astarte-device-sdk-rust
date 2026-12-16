@@ -159,6 +159,7 @@ async fn main() -> eyre::Result<()> {
         device::individual::check(&mut channel, &mut client).await?;
         device::property::check(&mut channel, &mut client).await?;
         device::object::check(&mut channel, &mut client).await?;
+        device::payload::check(&mut channel, &mut client).await?;
         device::encrypted::check(&mut channel, &mut client).await?;
         device::update::check(&api, &mut channel, &mut client).await?;
 

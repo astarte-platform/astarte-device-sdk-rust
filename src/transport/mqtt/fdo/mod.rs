@@ -329,9 +329,11 @@ where
     where
         S: StoreCapabilities,
     {
+        let max_payload_size = state.config().max_payload_size;
+
         Ok(BuildConfig {
             state,
-            encoder: MqttEncoder {},
+            encoder: MqttEncoder { max_payload_size },
         })
     }
 

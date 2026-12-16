@@ -34,7 +34,8 @@ use crate::retention::{PublishInfo, RetentionId, StoredRetention};
 use crate::session::{IntrospectionInterface, StoredSession};
 use crate::state::ConnectionState;
 use crate::store::{PropertyState, StoreCapabilities};
-use crate::transport::{Encode, RemovedInterface};
+use crate::transport::{Encode, RemovedInterface, check_payload_size};
+use crate::utils::Size;
 use crate::validate::individual::ValidatedIndividual;
 use crate::validate::object::ValidatedObject;
 use crate::validate::properties::ValidatedUnset;
@@ -674,25 +675,53 @@ impl Introspection for MqttClient {
     }
 }
 
+/// Fixed header (1), remaining length (4), topic length (2) and packet id (2).
+const PUBLISH_HEADER_SIZE: usize = 1 + 4 + 2 + 2;
+
+/// Size of the PUBLISH packet, without the `realm/device_id/` of the topic.
+fn publish_size(interface: &str, path: &str, payload: &[u8]) -> usize {
+    PUBLISH_HEADER_SIZE + interface.len() + path.len() + payload.len()
+}
+
 /// Encoder for mqtt messages
-#[derive(Debug, Clone)]
-pub struct MqttEncoder {}
+#[derive(Debug, Clone, Copy)]
+pub struct MqttEncoder {
+    pub(crate) max_payload_size: Size,
+}
 
 impl Encode for MqttEncoder {
     fn serialize_individual(
         &self,
         validated: &ValidatedIndividual,
     ) -> Result<Vec<u8>, AstarteError> {
-        let payload = payload::serialize_individual(&validated.data, validated.timestamp)
+        let buf = payload::serialize_individual(&validated.data, validated.timestamp)
             .map_kind(|err| ErrorKind::Mqtt(MqttError::Payload(err)))?;
 
-        Ok(payload)
+        check_payload_size(
+            "while checking individual payload size",
+            &validated.interface,
+            &validated.path,
+            [&validated.data],
+            publish_size(&validated.interface, &validated.path, &buf),
+            self.max_payload_size,
+        )?;
+
+        Ok(buf)
     }
 
     fn serialize_object(&self, validated: &ValidatedObject) -> Result<Vec<u8>, AstarteError> {
-        let payload = payload::serialize_object(&validated.data, validated.timestamp)
+        let buf = payload::serialize_object(&validated.data, validated.timestamp)
             .map_kind(|err| ErrorKind::Mqtt(MqttError::Payload(err)))?;
 
-        Ok(payload)
+        check_payload_size(
+            "while checking object payload size",
+            &validated.interface,
+            &validated.path,
+            validated.data.iter().map(|(_, v)| v),
+            publish_size(&validated.interface, &validated.path, &buf),
+            self.max_payload_size,
+        )?;
+
+        Ok(buf)
     }
 }

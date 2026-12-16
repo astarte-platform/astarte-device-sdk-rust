@@ -22,5 +22,6 @@ pub(crate) mod encrypted;
 pub(crate) mod individual;
 pub(crate) mod interfaces;
 pub(crate) mod object;
+pub(crate) mod payload;
 pub(crate) mod property;
 pub(crate) mod update;

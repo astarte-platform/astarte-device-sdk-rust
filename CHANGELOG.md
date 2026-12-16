@@ -25,25 +25,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-
 ## [0.16.0-alpha.3](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/astarte-device-sdk-mock-v0.16.0-alpha.2...astarte-device-sdk-mock-v0.16.0-alpha.3) - 2026-12-18
+
 ### `astarte-device-sdk-mock` - [0.16.0-alpha.3](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/astarte-device-sdk-mock-v0.16.0-alpha.2...astarte-device-sdk-mock-v0.16.0-alpha.3) - 2026-12-18
 
 #### Added
 
 - _(connection)_ add an online DeviceStatus for when the handshake is done
 
-
 ## [0.16.0-alpha.3](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/v0.16.0-alpha.2...v0.16.0-alpha.3) - 2026-12-18
+
 ### `astarte-device-sdk` - [0.16.0-alpha.3](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/v0.16.0-alpha.2...v0.16.0-alpha.3) - 2026-12-18
 
 #### Added
 
 - _(connection)_ add an online DeviceStatus for when the handshake is done
-
-
-
-
 
 ## [0.16.0-alpha.2](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/astarte-device-sdk-mock-v0.16.0-alpha.1...astarte-device-sdk-mock-v0.16.0-alpha.2) - 2026-12-17
 

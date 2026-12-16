@@ -20,8 +20,11 @@ use crate::error::InterfaceError;
 use crate::interfaces::MappingRef;
 use crate::types::AstarteData;
 use astarte_device_error::Error;
-use astarte_interfaces::schema::Ownership;
+use astarte_interfaces::interface::Retention;
+use astarte_interfaces::schema::{Ownership, Reliability};
 use astarte_interfaces::{InterfaceMapping, Properties, Schema};
+
+use super::individual::ValidatedIndividual;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ValidatedProperty {
@@ -66,6 +69,21 @@ impl ValidatedProperty {
             encrypted: mapping.encrypted(),
             data,
         })
+    }
+
+    /// Returns the property as an individual datastream, since they are encoded in the same way.
+    pub(crate) fn to_individual(&self) -> ValidatedIndividual {
+        ValidatedIndividual {
+            interface: self.interface.clone(),
+            path: self.path.clone(),
+            version_major: self.version_major,
+            reliability: Reliability::Unique,
+            retention: Retention::Discard,
+            #[cfg(feature = "encrypted-endpoints")]
+            encrypted: self.encrypted,
+            timestamp: None,
+            data: self.data.clone(),
+        }
     }
 }
 

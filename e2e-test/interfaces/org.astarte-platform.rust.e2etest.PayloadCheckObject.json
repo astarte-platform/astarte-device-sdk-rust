@@ -1,0 +1,26 @@
+{
+  "interface_name": "org.astarte-platform.rust.e2etest.PayloadCheckObject",
+  "version_major": 0,
+  "version_minor": 1,
+  "type": "datastream",
+  "aggregation": "object",
+  "ownership": "device",
+  "description": "Test the payload size of an object datastream.",
+  "doc": "Test interface used to test the maximum size of the values.",
+  "mappings": [
+    {
+      "endpoint": "/%{sensor_id}/string_endpoint",
+      "type": "string",
+      "explicit_timestamp": true,
+      "retention": "stored",
+      "reliability": "guaranteed"
+    },
+    {
+      "endpoint": "/%{sensor_id}/binaryblob_endpoint",
+      "type": "binaryblob",
+      "explicit_timestamp": true,
+      "retention": "stored",
+      "reliability": "guaranteed"
+    }
+  ]
+}

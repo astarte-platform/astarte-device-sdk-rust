@@ -28,6 +28,7 @@ use crate::builder::ConnectionConfig;
 use crate::error::{AstarteError, ErrorKind};
 use crate::state::ConnStatus;
 use crate::store::{Prop, PropertyMapping, StoreCapabilities};
+use crate::transport::Encode;
 use crate::validate::Validated;
 use crate::validate::properties::{ValidatedProperty, ValidatedUnset};
 
@@ -45,6 +46,7 @@ where
         data: AstarteData,
     ) -> Result<(), AstarteError>
     where
+        C::Encoder: Encode,
         S: StoreCapabilities,
     {
         let interfaces = self.state.interfaces().read().await;
@@ -54,6 +56,10 @@ where
 
         let validated =
             ValidatedProperty::validate(mapping, data).map_kind(ErrorKind::Interface)?;
+
+        // Check the payload size before storing it
+        self.encoder
+            .serialize_individual(&validated.to_individual())?;
 
         trace!("sending individual type {}", validated.data.display_type());
 
