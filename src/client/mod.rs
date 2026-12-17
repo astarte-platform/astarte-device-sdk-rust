@@ -871,6 +871,18 @@ pub(crate) mod tests {
         let event = client.recv_connection().await.unwrap();
 
         assert_eq!(event, ConnectionEvent::new(DeviceStatus::Disconnected));
+
+        #[cfg(feature = "encrypted-endpoints")]
+        {
+            client
+                .device_status_tx
+                .send(DeviceStatus::Encrypted)
+                .unwrap();
+
+            let event = client.recv_connection().await.unwrap();
+
+            assert_eq!(event, ConnectionEvent::new(DeviceStatus::Encrypted));
+        }
     }
 
     #[tokio::test]

@@ -47,7 +47,7 @@ jobs:
   e2e-test:
     name: e2e-test
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     # Astarte requires too many resources for a private repo runner
     if: "!github.event.repository.private"
     steps:
@@ -56,14 +56,16 @@ jobs:
           submodules: true
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-      - parallel:
-          - name: Create Astarte Cluster
-            id: astarte
-            uses: astarte-platform/astarte-cluster-action@d7350df0445a6413ba5c51aad3f170c04f023d58 # TODO: change
-            with:
-              astarte_version: 1.5.0-rc.1
-              astarte_chart_version: 27.1.0-rc.0
-          - uses: $/.github/actions/install-deps
+      - uses: $/.github/actions/install-deps
+      - run: |
+          cargo build --locked -p e2e-test
+          cargo build --locked  --examples
+      - name: Create Astarte Cluster
+        id: astarte
+        uses: astarte-platform/astarte-cluster-action@c68b2be32fb5fdb87353601a47471926deba9a35 # TODO: change
+        with:
+          astarte_version: 1.5.0-rc.1
+          astarte_chart_version: 27.1.0-rc.0
       - run: ./scripts/ci/e2e-test.sh
       - run: ./scripts/ci/run-examples.sh
       - run: ./scripts/offline/run-test-offline.sh

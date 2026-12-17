@@ -39,8 +39,25 @@ export E2E_INTERFACE_DIR=${E2E_INTERFACE_DIR:-e2e-test/interfaces}
 cargo run --locked -p e2e-test -- healthy --wait
 
 # Install interfaces
-astartectl realm-management interfaces sync --non-interactive "$E2E_INTERFACE_DIR"/*.json
-astartectl realm-management interfaces sync --non-interactive "$E2E_INTERFACE_DIR"/**/*.json
+# NOTE: astartectl doesn't support encrypted endpoints
+# astartectl realm-management interfaces sync --non-interactive "$E2E_INTERFACE_DIR"/*.json
+# astartectl realm-management interfaces sync --non-interactive "$E2E_INTERFACE_DIR"/**/*.json
+
+for i in "$E2E_INTERFACE_DIR"/*.json; do
+    jq '{data: . }' "$i" |
+        curl "$E2E_API_URL/realmmanagement/v1/$E2E_REALM/interfaces?async_operation=false" \
+            --fail-with-body \
+            -H "Authorization: Bearer $(astartectl utils gen-jwt all-realm-apis)" \
+            --json @-
+done
+for i in "$E2E_INTERFACE_DIR"/**/*.json; do
+    jq '{data: . }' "$i" |
+        curl "$E2E_API_URL/realmmanagement/v1/$E2E_REALM/interfaces?async_operation=false" \
+            --fail-with-body \
+            -H "Authorization: Bearer $(astartectl utils gen-jwt all-realm-apis)" \
+            --json @-
+done
+
 astartectl realm-management interfaces ls
 
 # Register
