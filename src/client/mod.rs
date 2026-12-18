@@ -312,6 +312,9 @@ pub trait Client: Clone + Send + Sync + 'static {
     /// Check if the device is connected to Astarte.
     fn is_connected(&mut self) -> bool;
 
+    /// Check if the device is online with Astarte.
+    fn is_online(&mut self) -> bool;
+
     /// Get the connection status of the device with Astarte.
     fn get_status(&mut self) -> DeviceStatus;
 
@@ -678,6 +681,10 @@ where
         self.get_status().is_connected()
     }
 
+    fn is_online(&mut self) -> bool {
+        self.get_status().is_online()
+    }
+
     fn get_status(&mut self) -> DeviceStatus {
         *self.device_status.borrow_and_update()
     }
@@ -892,5 +899,51 @@ pub(crate) mod tests {
         client.disconnect().await.unwrap();
 
         assert_eq!(*client.status.borrow_and_update(), ConnStatus::Disconnect);
+    }
+
+    #[test]
+    fn client_status() {
+        let mut client = mock_client(&[], ConnStatus::Offline);
+
+        assert_eq!(client.get_status(), DeviceStatus::Unknown);
+        assert!(!client.is_registered());
+        assert!(!client.is_connected());
+        assert!(!client.is_online());
+
+        client
+            .device_status_tx
+            .send(DeviceStatus::Connected)
+            .unwrap();
+        assert_eq!(client.get_status(), DeviceStatus::Connected);
+        assert!(client.is_registered());
+        assert!(client.is_connected());
+        assert!(!client.is_online());
+
+        client.device_status_tx.send(DeviceStatus::Online).unwrap();
+        assert_eq!(client.get_status(), DeviceStatus::Online);
+        assert!(client.is_registered());
+        assert!(client.is_connected());
+        assert!(client.is_online());
+
+        #[cfg(feature = "encrypted-endpoints")]
+        {
+            client
+                .device_status_tx
+                .send(DeviceStatus::Encrypted)
+                .unwrap();
+            assert_eq!(client.get_status(), DeviceStatus::Encrypted);
+            assert!(client.is_registered());
+            assert!(client.is_connected());
+            assert!(client.is_online());
+        }
+
+        client
+            .device_status_tx
+            .send(DeviceStatus::Disconnected)
+            .unwrap();
+        assert_eq!(client.get_status(), DeviceStatus::Disconnected);
+        assert!(client.is_registered());
+        assert!(!client.is_connected());
+        assert!(!client.is_online());
     }
 }

@@ -109,6 +109,8 @@ mock! {
 
         fn is_connected(&mut self) -> bool;
 
+        fn is_online(&mut self) -> bool;
+
         fn get_status(&mut self) -> DeviceStatus;
 
         async fn wait_for_status(&mut self, status: DeviceStatus) -> Result<(), AstarteError>;

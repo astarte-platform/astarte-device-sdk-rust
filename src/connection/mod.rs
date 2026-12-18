@@ -201,13 +201,14 @@ where
             state: self.state.clone(),
             status_rx: self.status_rx.clone(),
             events: self.events,
-            device_status: self.device_status,
+            device_status: self.device_status.clone(),
             first: true,
         };
 
         let mut sender = SenderTask {
             client_rx: self.client_rx,
             status_rx: self.status_rx,
+            device_status: self.device_status,
             sender,
             state: self.state,
         };
@@ -256,13 +257,20 @@ pub(crate) trait DeviceStatusExt {
 }
 
 impl DeviceStatusExt for tokio::sync::watch::Sender<DeviceStatus> {
+    #[instrument(skip(self))]
     fn set_device_status(&self, status: DeviceStatus) -> bool {
         self.send_if_modified(|this| {
-            let modify = *this != status;
+            if *this != status {
+                info!("device status updated");
 
-            *this = status;
+                *this = status;
 
-            modify
+                true
+            } else {
+                debug!("same device status");
+
+                false
+            }
         })
     }
 }

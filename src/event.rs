@@ -294,6 +294,12 @@ impl ConnectionEvent {
     pub fn is_connected(&self) -> bool {
         self.status.is_connected()
     }
+
+    /// Check if this event signals that the device is online with Astarte.
+    #[must_use]
+    pub fn is_online(&self) -> bool {
+        self.status.is_online()
+    }
 }
 
 impl From<DeviceStatus> for ConnectionEvent {
@@ -322,6 +328,8 @@ pub enum DeviceStatus {
     Connecting,
     /// Device connected with Astarte.
     Connected,
+    /// Device handshake completed.
+    Online,
     /// Device connected with Astarte and encrypted endpoint handshake completed.
     #[cfg(feature = "encrypted-endpoints")]
     #[cfg_attr(astarte_device_sdk_docsrs, doc(cfg(feature = "encrypted-endpoints")))]
@@ -344,6 +352,7 @@ impl DeviceStatus {
             DeviceStatus::Registered
             | DeviceStatus::Connecting
             | DeviceStatus::Connected
+            | DeviceStatus::Online
             | DeviceStatus::Disconnected => true,
             #[cfg(feature = "encrypted-endpoints")]
             DeviceStatus::Encrypted => true,
@@ -359,7 +368,24 @@ impl DeviceStatus {
             | DeviceStatus::Connecting
             | DeviceStatus::Disconnected
             | DeviceStatus::Unknown => false,
-            DeviceStatus::Connected => true,
+            DeviceStatus::Connected | DeviceStatus::Online => true,
+            #[cfg(feature = "encrypted-endpoints")]
+            DeviceStatus::Encrypted => true,
+        }
+    }
+
+    /// Check if this event signals that the device is online with Astarte.
+    #[must_use]
+    pub fn is_online(&self) -> bool {
+        match self {
+            DeviceStatus::Idle
+            | DeviceStatus::Unregistered
+            | DeviceStatus::Registered
+            | DeviceStatus::Connecting
+            | DeviceStatus::Connected
+            | DeviceStatus::Disconnected
+            | DeviceStatus::Unknown => false,
+            DeviceStatus::Online => true,
             #[cfg(feature = "encrypted-endpoints")]
             DeviceStatus::Encrypted => true,
         }
@@ -374,6 +400,7 @@ impl Display for DeviceStatus {
             DeviceStatus::Registered => write!(f, "Registered"),
             DeviceStatus::Connecting => write!(f, "Connecting"),
             DeviceStatus::Connected => write!(f, "Connected"),
+            DeviceStatus::Online => write!(f, "Online"),
             #[cfg(feature = "encrypted-endpoints")]
             DeviceStatus::Encrypted => write!(f, "Encrypted"),
             DeviceStatus::Disconnected => write!(f, "Disconnected"),
@@ -386,18 +413,22 @@ impl Display for DeviceStatus {
 mod tests {
     use jiff::Timestamp;
     use pretty_assertions::assert_eq;
+    use rstest::rstest;
 
     use super::*;
 
     #[test]
-    fn should_increase_coverage() {
+    fn value_individual() {
         let timestamp = Timestamp::now();
         let individual = AstarteData::Integer(42);
         let val = Value::Individual {
             data: individual.clone(),
             timestamp,
         };
+
         assert!(val.is_individual());
+        assert!(!val.is_object());
+        assert!(!val.is_property());
         assert_eq!(val.as_individual(), Some((&individual, &timestamp)));
         assert_eq!(val.as_object(), None);
         assert_eq!(val.as_property(), None);
@@ -407,12 +438,19 @@ mod tests {
         );
         assert_eq!(val.clone().try_into_object(), Err(val.clone()));
         assert_eq!(val.clone().try_into_property(), Err(val));
+    }
 
+    #[test]
+    fn value_object() {
+        let timestamp = Timestamp::now();
         let val = Value::Object {
             data: AstarteObject::new(),
             timestamp,
         };
+
         assert!(val.is_object());
+        assert!(!val.is_individual());
+        assert!(!val.is_property());
         assert_eq!(val.as_individual(), None);
         assert_eq!(val.as_property(), None);
         assert_eq!(val.as_object(), Some((&AstarteObject::new(), &timestamp)));
@@ -422,60 +460,117 @@ mod tests {
         );
         assert_eq!(val.clone().try_into_individual(), Err(val.clone()));
         assert_eq!(val.clone().try_into_property(), Err(val));
+    }
 
-        let prop = Some(AstarteData::Integer(42));
+    #[rstest]
+    #[case(Some(AstarteData::Integer(42)))]
+    #[case(None)]
+    fn value_property(#[case] prop: Option<AstarteData>) {
         let val = Value::Property(prop.clone());
+
         assert!(val.is_property());
+        assert!(!val.is_individual());
+        assert!(!val.is_object());
         assert_eq!(val.as_property(), Some(&prop));
         assert_eq!(val.as_object(), None);
         assert_eq!(val.as_individual(), None);
         assert_eq!(val.clone().try_into_individual(), Err(val.clone()));
         assert_eq!(val.clone().try_into_object(), Err(val.clone()));
         assert_eq!(val.clone().try_into_property(), Ok(prop));
+    }
 
-        let conn_event = ConnectionEvent::from(DeviceStatus::Connected);
-        assert_eq!(conn_event.status(), DeviceStatus::Connected);
+    #[test]
+    fn device_status_default() {
+        assert_eq!(DeviceStatus::default(), DeviceStatus::Idle);
+    }
+
+    #[rstest]
+    #[case(DeviceStatus::Idle, false, false, false, "Idle")]
+    #[case(DeviceStatus::Unregistered, false, false, false, "Unregistered")]
+    #[case(DeviceStatus::Registered, true, false, false, "Registered")]
+    #[case(DeviceStatus::Connecting, true, false, false, "Connecting")]
+    #[case(DeviceStatus::Connected, true, true, false, "Connected")]
+    #[case(DeviceStatus::Online, true, true, true, "Online")]
+    #[case(DeviceStatus::Disconnected, true, false, false, "Disconnected")]
+    #[case(DeviceStatus::Unknown, false, false, false, "Unknown")]
+    fn device_status(
+        #[case] status: DeviceStatus,
+        #[case] registered: bool,
+        #[case] connected: bool,
+        #[case] online: bool,
+        #[case] display: &str,
+    ) {
+        assert_eq!(status.is_registered(), registered);
+        assert_eq!(status.is_connected(), connected);
+        assert_eq!(status.is_online(), online);
+        assert_eq!(status.to_string(), display);
+    }
+
+    #[cfg(feature = "encrypted-endpoints")]
+    #[test]
+    fn device_status_encrypted() {
+        let status = DeviceStatus::Encrypted;
+        assert!(status.is_registered());
+        assert!(status.is_connected());
+        assert!(status.is_online());
+        assert_eq!(status.to_string(), "Encrypted");
+    }
+
+    #[rstest]
+    #[case(DeviceStatus::Idle)]
+    #[case(DeviceStatus::Unregistered)]
+    #[case(DeviceStatus::Registered)]
+    #[case(DeviceStatus::Connecting)]
+    #[case(DeviceStatus::Connected)]
+    #[case(DeviceStatus::Online)]
+    #[case(DeviceStatus::Disconnected)]
+    #[case(DeviceStatus::Unknown)]
+    fn connection_event(#[case] status: DeviceStatus) {
+        let conn_event = ConnectionEvent::from(status);
+        assert_eq!(conn_event, ConnectionEvent::new(status));
+        assert_eq!(conn_event.status(), status);
+        assert_eq!(conn_event.is_registered(), status.is_registered());
+        assert_eq!(conn_event.is_connected(), status.is_connected());
+        assert_eq!(conn_event.is_online(), status.is_online());
+        assert_eq!(conn_event.to_string(), status.to_string());
+    }
+
+    #[cfg(feature = "encrypted-endpoints")]
+    #[test]
+    fn connection_event_encrypted() {
+        let conn_event = ConnectionEvent::from(DeviceStatus::Encrypted);
+        assert_eq!(conn_event, ConnectionEvent::new(DeviceStatus::Encrypted));
+        assert_eq!(conn_event.status(), DeviceStatus::Encrypted);
         assert!(conn_event.is_registered());
         assert!(conn_event.is_connected());
-        assert_eq!(conn_event.to_string(), "Connected");
+        assert!(conn_event.is_online());
+        assert_eq!(conn_event.to_string(), "Encrypted");
+    }
 
-        for (status, registered, connected, display) in [
-            (DeviceStatus::Idle, false, false, "Idle"),
-            (DeviceStatus::Unregistered, false, false, "Unregistered"),
-            (DeviceStatus::Registered, true, false, "Registered"),
-            (DeviceStatus::Connecting, true, false, "Connecting"),
-            (DeviceStatus::Connected, true, true, "Connected"),
-            (DeviceStatus::Disconnected, true, false, "Disconnected"),
-            (DeviceStatus::Unknown, false, false, "Unknown"),
-        ] {
-            assert_eq!(status.is_registered(), registered);
-            assert_eq!(status.is_connected(), connected);
-            assert_eq!(status.to_string(), display);
-        }
-
-        #[cfg(feature = "encrypted-endpoints")]
-        {
-            let conn_event = ConnectionEvent::from(DeviceStatus::Encrypted);
-            assert_eq!(conn_event.status(), DeviceStatus::Encrypted);
-            assert!(conn_event.is_registered());
-            assert!(conn_event.is_connected());
-            assert_eq!(conn_event.to_string(), "Encrypted");
-        }
-
+    #[rstest]
+    #[case(DeviceStatus::Connected)]
+    #[case(DeviceStatus::Online)]
+    fn event_connection(#[case] status: DeviceStatus) {
+        let conn_event = ConnectionEvent::from(status);
         let ev = Event::from(conn_event);
+
         assert!(ev.is_connection());
         assert!(!ev.is_data());
         assert_eq!(ev.as_connection(), Some(&conn_event));
         assert_eq!(ev.as_data(), None);
         assert_eq!(ev.clone().try_into_connection(), Ok(conn_event));
         assert_eq!(ev.clone().try_into_data(), Err(ev));
+    }
 
+    #[test]
+    fn event_data() {
         let dev_event = DeviceEvent {
             interface: "com.example.Test".to_string(),
             path: "/test".to_string(),
             data: Value::Property(None),
         };
         let ev = Event::from(dev_event.clone());
+
         assert!(ev.is_data());
         assert!(!ev.is_connection());
         assert_eq!(ev.as_data(), Some(&dev_event));

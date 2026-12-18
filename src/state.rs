@@ -27,6 +27,7 @@ use tokio::sync::Mutex;
 use tokio::sync::RwLock;
 use tracing::debug;
 use tracing::error;
+use tracing::instrument;
 
 use crate::builder::Config;
 use crate::interfaces::Interfaces;
@@ -216,6 +217,7 @@ impl<S> ConnectionState<S> {
         self.0.status.subscribe()
     }
 
+    #[instrument(skip(self))]
     pub(crate) fn set_connection(&self, new: ConnStatus) {
         self.0.status.send_if_modified(|status| match status {
             ConnStatus::Disconnect | ConnStatus::Closed => {
@@ -224,6 +226,8 @@ impl<S> ConnectionState<S> {
                 false
             }
             _ => {
+                debug!("connection status updated");
+
                 *status = new;
 
                 true

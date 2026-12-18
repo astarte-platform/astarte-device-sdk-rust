@@ -24,6 +24,8 @@ use astarte_interfaces::interface::InterfaceTypeAggregation;
 use astarte_interfaces::{AggregationIndividual, MappingPath};
 use tracing::{debug, error, info, instrument, trace, warn};
 
+use crate::DeviceStatus;
+use crate::connection::DeviceStatusExt;
 use crate::error::{AstarteError, ErrorKind};
 use crate::interfaces::Interfaces;
 use crate::retention::memory::ItemValue;
@@ -37,6 +39,7 @@ use crate::validate::properties::{ValidatedProperty, ValidatedUnset};
 pub(crate) struct ResendCtx<'a, C, S> {
     pub(crate) sender: &'a mut C,
     pub(crate) state: &'a ConnectionState<S>,
+    pub(crate) device_status: &'a tokio::sync::watch::Sender<DeviceStatus>,
     pub(crate) interfaces: &'a Interfaces,
 }
 
@@ -91,6 +94,7 @@ where
         }
 
         self.state.set_connection(ConnStatus::Online);
+        self.device_status.set_device_status(DeviceStatus::Online);
 
         info!("all packet sent");
 
@@ -345,11 +349,13 @@ mod tests {
         let mut ctx = ResendCtx {
             sender: &mut this.sender,
             state: &this.state,
+            device_status: &this.device_status,
             interfaces: &interfaces,
         };
 
         let res = ctx.resend().await.unwrap();
 
         assert_eq!(res, ControlFlow::Break(()));
+        assert_eq!(*this.device_status.borrow(), DeviceStatus::Online);
     }
 }
