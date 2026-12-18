@@ -37,7 +37,7 @@ pub(crate) struct ConnectionCtx<'a, S> {
     pub(crate) state: &'a ConnectionState<S>,
     pub(crate) events: &'a async_channel::Sender<DeviceEvent>,
     #[cfg(feature = "encrypted-endpoints")]
-    pub(crate) device_status: &'a tokio::sync::watch::Sender<crate::event::DeviceStatus>,
+    pub(crate) device_status: &'a tokio::sync::watch::Sender<crate::event::ConnectionEvent>,
 }
 
 impl<'a, S> ConnectionCtx<'a, S> {

@@ -25,16 +25,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-
 ## [0.16.0-alpha.2](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/astarte-device-sdk-mock-v0.16.0-alpha.1...astarte-device-sdk-mock-v0.16.0-alpha.2) - 2026-12-17
+
 ### `astarte-device-sdk-mock` - [0.16.0-alpha.2](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/astarte-device-sdk-mock-v0.16.0-alpha.1...astarte-device-sdk-mock-v0.16.0-alpha.2) - 2026-12-17
 
 #### Changed
 
 - _(deps)_ [**breaking**] move from chrono to jiff
 
-
 ## [0.16.0-alpha.2](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/v0.16.0-alpha.1...v0.16.0-alpha.2) - 2026-12-17
+
 ### `astarte-device-sdk` - [0.16.0-alpha.2](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/v0.16.0-alpha.1...v0.16.0-alpha.2) - 2026-12-17
 
 #### Added
@@ -45,16 +45,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - _(deps)_ [**breaking**] move from chrono to jiff
 
-
 ## [0.16.0-alpha.2](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/astarte-device-tls-v0.16.0-alpha.1...astarte-device-tls-v0.16.0-alpha.2) - 2026-12-17
+
 ### `astarte-device-tls` - [0.16.0-alpha.2](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/astarte-device-tls-v0.16.0-alpha.1...astarte-device-tls-v0.16.0-alpha.2) - 2026-12-17
 
 #### Added
 
 - _(encrypted)_ add support to encrypted endpoints
-
-
-
 
 ## [0.15.1](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/astarte-device-error-v0.15.0...astarte-device-error-v0.15.1) - 2026-09-21
 

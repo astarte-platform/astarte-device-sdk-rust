@@ -136,9 +136,8 @@ impl MqttConnection {
                     .secret(resp.pub_key())
                     .map_kind(|k| ErrorKind::Mqtt(MqttError::Encryption(k)))?;
 
-                use crate::connection::DeviceStatusExt;
-                ctx.device_status
-                    .set_device_status(crate::event::DeviceStatus::Encrypted);
+                use crate::connection::ConnectionEventExt;
+                ctx.device_status.set_encryption_handshake(true);
 
                 Ok(())
             }
@@ -155,9 +154,8 @@ impl MqttConnection {
                 // FIXME: check the error code and retry
                 error!(%error, "encrypted exchange failed");
 
-                use crate::connection::DeviceStatusExt;
-                ctx.device_status
-                    .set_device_status(crate::event::DeviceStatus::Connected);
+                use crate::connection::ConnectionEventExt;
+                ctx.device_status.set_encryption_handshake(false);
 
                 Ok(())
             }
@@ -490,7 +488,7 @@ mod tests {
     use std::sync::Arc;
 
     use crate::builder::DEFAULT_CHANNEL_SIZE;
-    use crate::event::DeviceStatus;
+    use crate::event::{ConnectionEvent, DeviceStatus};
     use crate::interfaces::Interfaces;
     use crate::state::tests::mock_state;
     use crate::state::{ConnStatus, ConnectionState};
@@ -517,7 +515,7 @@ mod tests {
         )));
         let (events_tx, _events_rx) = async_channel::bounded(DEFAULT_CHANNEL_SIZE.get());
         let (device_status_tx, mut device_status_rx) =
-            tokio::sync::watch::channel(DeviceStatus::Connected);
+            tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Connected));
 
         let ctx = ConnectionCtx {
             state: &state,
@@ -536,10 +534,9 @@ mod tests {
         );
         mqtt_connection.handle_publish(&ctx, publish).await.unwrap();
 
-        assert_eq!(
-            *device_status_rx.borrow_and_update(),
-            DeviceStatus::Encrypted
-        );
+        let status = *device_status_rx.borrow_and_update();
+        assert_eq!(status.status(), DeviceStatus::Connected);
+        assert!(status.supports_encrypted());
 
         let failed = ExchangeFailed {
             seq: 1,
@@ -553,9 +550,8 @@ mod tests {
         );
         mqtt_connection.handle_publish(&ctx, publish).await.unwrap();
 
-        assert_eq!(
-            *device_status_rx.borrow_and_update(),
-            DeviceStatus::Connected
-        );
+        let status = *device_status_rx.borrow_and_update();
+        assert_eq!(status.status(), DeviceStatus::Connected);
+        assert!(!status.supports_encrypted());
     }
 }

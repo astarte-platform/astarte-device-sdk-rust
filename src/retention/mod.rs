@@ -177,7 +177,7 @@ impl<'a> PublishInfo<'a> {
 ///
 /// A store wants to implement this retention to implement the interfaces with retention stored for
 /// a connection.
-pub trait StoredRetention: Clone + Send + Sync {
+pub trait StoredRetention: Clone + Send + Sync + 'static {
     /// Store a publish.
     fn store_publish<'a>(
         &self,

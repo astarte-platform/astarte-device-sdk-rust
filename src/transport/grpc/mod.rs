@@ -1359,8 +1359,9 @@ mod test {
         let (events_tx, events_rx) = async_channel::bounded(10);
 
         #[cfg(feature = "encrypted-endpoints")]
-        let (device_status_tx, _device_status_rx) =
-            tokio::sync::watch::channel(crate::event::DeviceStatus::Connected);
+        let (device_status_tx, _device_status_rx) = tokio::sync::watch::channel(
+            crate::event::ConnectionEvent::new(crate::event::DeviceStatus::Connected),
+        );
         let ctx = ConnectionCtx {
             state: &state,
             events: &events_tx,
@@ -1430,8 +1431,9 @@ mod test {
         let (events_tx, events_rx) = async_channel::bounded(10);
 
         #[cfg(feature = "encrypted-endpoints")]
-        let (device_status_tx, _device_status_rx) =
-            tokio::sync::watch::channel(crate::event::DeviceStatus::Connected);
+        let (device_status_tx, _device_status_rx) = tokio::sync::watch::channel(
+            crate::event::ConnectionEvent::new(crate::event::DeviceStatus::Connected),
+        );
         let ctx = ConnectionCtx {
             state: &state,
             events: &events_tx,

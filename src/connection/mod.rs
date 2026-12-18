@@ -26,6 +26,7 @@ use astarte_device_error::{ResultExt, WrapError};
 use tokio::task::JoinSet;
 use tracing::{debug, info, instrument, trace};
 
+use crate::ConnectionEvent;
 use crate::builder::ConnectionConfig;
 use crate::error::{AstarteError, ErrorKind};
 use crate::event::{DeviceEvent, DeviceStatus};
@@ -93,7 +94,7 @@ pub struct DeviceConnection<C, S> {
     connection: C,
     state: ConnectionState<S>,
     events: async_channel::Sender<DeviceEvent>,
-    device_status: tokio::sync::watch::Sender<DeviceStatus>,
+    device_status: tokio::sync::watch::Sender<ConnectionEvent>,
     client_rx: tokio::sync::mpsc::Receiver<Validated>,
     status_rx: tokio::sync::watch::Receiver<ConnStatus>,
 }
@@ -103,7 +104,7 @@ impl<C, S> DeviceConnection<C, S> {
         connection: C,
         state: ConnectionState<S>,
         events: async_channel::Sender<DeviceEvent>,
-        device_status: tokio::sync::watch::Sender<DeviceStatus>,
+        device_status: tokio::sync::watch::Sender<ConnectionEvent>,
         client_rx: tokio::sync::mpsc::Receiver<Validated>,
         status_rx: tokio::sync::watch::Receiver<ConnStatus>,
     ) -> Self {
@@ -201,13 +202,14 @@ where
             state: self.state.clone(),
             status_rx: self.status_rx.clone(),
             events: self.events,
-            device_status: self.device_status,
+            device_status: self.device_status.clone(),
             first: true,
         };
 
         let mut sender = SenderTask {
             client_rx: self.client_rx,
             status_rx: self.status_rx,
+            device_status: self.device_status,
             sender,
             state: self.state,
         };
@@ -250,19 +252,47 @@ where
     }
 }
 
-/// Utility trait to set a new [`DeviceStatus`] if different from the current one.
-pub(crate) trait DeviceStatusExt {
+/// Utility trait to update a [`ConnectionEvent`] if different from the current one.
+pub(crate) trait ConnectionEventExt {
     fn set_device_status(&self, status: DeviceStatus) -> bool;
+
+    #[cfg(feature = "encrypted-endpoints")]
+    fn set_encryption_handshake(&self, done: bool) -> bool;
 }
 
-impl DeviceStatusExt for tokio::sync::watch::Sender<DeviceStatus> {
+impl ConnectionEventExt for tokio::sync::watch::Sender<ConnectionEvent> {
+    #[instrument(skip(self))]
     fn set_device_status(&self, status: DeviceStatus) -> bool {
         self.send_if_modified(|this| {
-            let modify = *this != status;
+            if this.status() != status {
+                info!("device status updated");
 
-            *this = status;
+                this.set_status(status);
 
-            modify
+                true
+            } else {
+                debug!("same device status");
+
+                false
+            }
+        })
+    }
+
+    #[instrument(skip(self))]
+    #[cfg(feature = "encrypted-endpoints")]
+    fn set_encryption_handshake(&self, done: bool) -> bool {
+        self.send_if_modified(|this| {
+            if this.supports_encrypted() != done {
+                info!("changing encrypted endpoints status");
+
+                this.set_encrypted_handshake(done);
+
+                true
+            } else {
+                debug!("same encrypted endpoints status");
+
+                false
+            }
         })
     }
 }
@@ -296,7 +326,7 @@ mod tests {
         pub(crate) inner: DeviceConnection<MockCon, S>,
         pub(crate) _events: async_channel::Receiver<DeviceEvent>,
         pub(crate) _client: tokio::sync::mpsc::Sender<Validated>,
-        pub(crate) _device_status: tokio::sync::watch::Receiver<DeviceStatus>,
+        pub(crate) _device_status: tokio::sync::watch::Receiver<ConnectionEvent>,
     }
 
     impl<S> Deref for TestConnection<S>
@@ -335,7 +365,7 @@ mod tests {
         let (client_tx, client_rx) = tokio::sync::mpsc::channel(DEFAULT_CHANNEL_SIZE.get());
         let (status_tx, status_rx) = tokio::sync::watch::channel(initial_status);
         let (device_status_tx, device_status_rx) =
-            tokio::sync::watch::channel(DeviceStatus::Unknown);
+            tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Unknown));
         let state = mock_state(store, status_tx, interfaces);
 
         let connection = DeviceConnection::new(

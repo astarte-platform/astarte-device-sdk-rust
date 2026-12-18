@@ -39,7 +39,7 @@ use tracing::warn;
 use crate::client::DeviceClient;
 use crate::connection::DeviceConnection;
 use crate::error::{AstarteError, ErrorKind, InterfaceError};
-use crate::event::DeviceStatus;
+use crate::event::{ConnectionEvent, DeviceStatus};
 use crate::interfaces::Interfaces;
 use crate::logging::security::{SecurityEvent, notify_security_event};
 use crate::retention::StoredRetention;
@@ -477,9 +477,9 @@ where
         debug!(registered, "device registration status");
 
         let initial_device_status = if registered {
-            DeviceStatus::Registered
+            ConnectionEvent::new(DeviceStatus::Registered)
         } else {
-            DeviceStatus::Unregistered
+            ConnectionEvent::new(DeviceStatus::Unregistered)
         };
 
         let (device_status_tx, device_status_rx) =

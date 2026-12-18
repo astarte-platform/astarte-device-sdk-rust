@@ -22,6 +22,7 @@ use astarte_device_error::ResultExt;
 use tokio::sync::mpsc::error::TryRecvError;
 use tracing::{debug, error, info, instrument, trace, warn};
 
+use crate::ConnectionEvent;
 use crate::error::{AstarteError, ErrorKind};
 use crate::interfaces::Interfaces;
 use crate::retention::{RetentionId, StoredRetention};
@@ -40,6 +41,7 @@ pub(crate) mod resend;
 pub(crate) struct SenderTask<C, S> {
     pub(crate) client_rx: tokio::sync::mpsc::Receiver<Validated>,
     pub(crate) status_rx: tokio::sync::watch::Receiver<ConnStatus>,
+    pub(crate) device_status: tokio::sync::watch::Sender<ConnectionEvent>,
     pub(crate) sender: C,
     pub(crate) state: ConnectionState<S>,
 }
@@ -167,6 +169,7 @@ where
                 let mut ctx = ResendCtx {
                     sender: &mut self.sender,
                     state: &self.state,
+                    device_status: &self.device_status,
                     interfaces: &interfaces,
                 };
 
@@ -368,6 +371,7 @@ pub(crate) mod tests {
     use crate::AstarteData;
     use crate::aggregate::AstarteObject;
     use crate::builder::DEFAULT_CHANNEL_SIZE;
+    use crate::event::DeviceStatus;
     use crate::interfaces::Interfaces;
     use crate::interfaces::tests::{mock_validated_collection, mock_validated_interface};
     use crate::retention::RetentionId;
@@ -395,6 +399,8 @@ pub(crate) mod tests {
     ) {
         let (status_tx, status_rx) = tokio::sync::watch::channel(initial_status);
         let (client_tx, client_rx) = tokio::sync::mpsc::channel(DEFAULT_CHANNEL_SIZE.get());
+        let (device_status, _device_status_rx) =
+            tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Unknown));
 
         let interfaces =
             Interfaces::from_iter(interfaces.iter().map(|i| Interface::from_str(i).unwrap()));
@@ -405,6 +411,7 @@ pub(crate) mod tests {
             SenderTask {
                 client_rx,
                 status_rx,
+                device_status,
                 sender: MockSender::new(),
                 state,
             },

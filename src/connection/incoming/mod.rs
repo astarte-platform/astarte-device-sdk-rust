@@ -20,14 +20,14 @@ use std::ops::ControlFlow;
 
 use tracing::{debug, info, instrument};
 
-use crate::DeviceEvent;
-use crate::connection::DeviceStatusExt;
+use crate::connection::ConnectionEventExt;
 use crate::error::AstarteError;
 use crate::event::DeviceStatus;
 use crate::retry::{RetryAction, RetryFuture};
 use crate::state::{ConnStatus, ConnectionState};
 use crate::store::StoreCapabilities;
 use crate::transport::Transport;
+use crate::{ConnectionEvent, DeviceEvent};
 
 use self::ctx::ConnectionCtx;
 
@@ -38,7 +38,7 @@ pub(crate) struct ReceiverTask<C, S> {
     pub(crate) state: ConnectionState<S>,
     pub(crate) status_rx: tokio::sync::watch::Receiver<ConnStatus>,
     pub(crate) events: async_channel::Sender<DeviceEvent>,
-    pub(crate) device_status: tokio::sync::watch::Sender<DeviceStatus>,
+    pub(crate) device_status: tokio::sync::watch::Sender<ConnectionEvent>,
     /// First connection flags.
     ///
     /// Used to optimize the connection when we just called the registration.
@@ -202,12 +202,12 @@ pub(crate) mod tests {
     ) -> (
         ReceiverTask<MockCon, S>,
         async_channel::Receiver<DeviceEvent>,
-        tokio::sync::watch::Receiver<DeviceStatus>,
+        tokio::sync::watch::Receiver<ConnectionEvent>,
     ) {
         let (status_tx, status_rx) = tokio::sync::watch::channel(initial_status);
         let (events_tx, events_rx) = async_channel::bounded(DEFAULT_CHANNEL_SIZE.get());
         let (device_status_tx, device_status_rx) =
-            tokio::sync::watch::channel(DeviceStatus::Unknown);
+            tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Unknown));
 
         let interfaces =
             Interfaces::from_iter(interfaces.iter().map(|i| Interface::from_str(i).unwrap()));
@@ -248,7 +248,7 @@ pub(crate) mod tests {
             .returning({
                 let device_status = device_status.clone();
                 move |_, _, _| {
-                    assert_eq!(*device_status.borrow(), DeviceStatus::Connecting);
+                    assert_eq!(device_status.borrow().status(), DeviceStatus::Connecting);
                     Ok(ControlFlow::Break(true))
                 }
             });
@@ -261,7 +261,7 @@ pub(crate) mod tests {
                 let state = state.clone();
                 let device_status = device_status.clone();
                 move || {
-                    assert_eq!(*device_status.borrow(), DeviceStatus::Connected);
+                    assert_eq!(device_status.borrow().status(), DeviceStatus::Connected);
                     state.set_connection(ConnStatus::Closed);
                     Ok(())
                 }
@@ -273,7 +273,7 @@ pub(crate) mod tests {
             .unwrap();
 
         assert_eq!(
-            *device_status.borrow_and_update(),
+            device_status.borrow_and_update().status(),
             DeviceStatus::Disconnected
         );
     }

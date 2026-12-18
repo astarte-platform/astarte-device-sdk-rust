@@ -29,7 +29,7 @@ use tracing::{debug, error, info, trace, warn};
 use crate::aggregate::AstarteObject;
 use crate::builder::ConnectionConfig;
 use crate::error::{AstarteError, ErrorKind, InterfaceError};
-use crate::event::{ConnectionEvent, DeviceEvent, DeviceStatus, Event};
+use crate::event::{ConnectionEvent, DeviceEvent, Event};
 use crate::logging::security::{SecurityEvent, notify_security_event};
 use crate::retention::memory::{ItemValue, VolatileItemError};
 use crate::retention::{Id, RetentionId, StoredRetention};
@@ -312,16 +312,18 @@ pub trait Client: Clone + Send + Sync + 'static {
     /// Check if the device is connected to Astarte.
     fn is_connected(&mut self) -> bool;
 
+    /// Check if the device is online with Astarte.
+    fn is_online(&mut self) -> bool;
+
     /// Get the connection status of the device with Astarte.
-    fn get_status(&mut self) -> DeviceStatus;
+    fn get_status(&mut self) -> ConnectionEvent;
 
     /// Waits for a particular device status.
     ///
     /// It will error if the device disconnect method is called.
-    fn wait_for_status(
-        &mut self,
-        status: DeviceStatus,
-    ) -> impl Future<Output = Result<(), AstarteError>> + Send;
+    fn wait_for_status<F>(&mut self, f: F) -> impl Future<Output = Result<(), AstarteError>> + Send
+    where
+        F: FnMut(&ConnectionEvent) -> bool + Send + Sync + 'static;
 }
 
 /// Client to send and receive message to and form Astarte or access the Device properties.
@@ -344,7 +346,7 @@ where
     /// Broadcast channel provides an async mpmc, but suffer from the "slow receiver" problem.
     events: async_channel::Receiver<DeviceEvent>,
     /// Device status, exposed by the client.
-    device_status: tokio::sync::watch::Receiver<DeviceStatus>,
+    device_status: tokio::sync::watch::Receiver<ConnectionEvent>,
     /// Shared client state.
     pub(crate) state: ClientState<S>,
     /// Encoder for the client
@@ -360,7 +362,7 @@ where
     pub(crate) fn new(
         sender: tokio::sync::mpsc::Sender<Validated>,
         events: async_channel::Receiver<DeviceEvent>,
-        device_status: tokio::sync::watch::Receiver<DeviceStatus>,
+        device_status: tokio::sync::watch::Receiver<ConnectionEvent>,
         state: ClientState<S>,
         encoder: C::Encoder,
     ) -> Self {
@@ -510,14 +512,10 @@ where
         Ok(())
     }
     async fn recv_connection(
-        device_status: &mut tokio::sync::watch::Receiver<DeviceStatus>,
+        device_status: &mut tokio::sync::watch::Receiver<ConnectionEvent>,
     ) -> Option<ConnectionEvent> {
         match device_status.changed().await {
-            Ok(()) => {
-                let status = *device_status.borrow_and_update();
-
-                Some(ConnectionEvent::new(status))
-            }
+            Ok(()) => Some(*device_status.borrow_and_update()),
             Err(error) => {
                 error!(%error, "device disconnected");
 
@@ -678,13 +676,20 @@ where
         self.get_status().is_connected()
     }
 
-    fn get_status(&mut self) -> DeviceStatus {
+    fn is_online(&mut self) -> bool {
+        self.get_status().is_online()
+    }
+
+    fn get_status(&mut self) -> ConnectionEvent {
         *self.device_status.borrow_and_update()
     }
 
-    async fn wait_for_status(&mut self, status: DeviceStatus) -> Result<(), AstarteError> {
+    async fn wait_for_status<F>(&mut self, f: F) -> Result<(), AstarteError>
+    where
+        F: FnMut(&ConnectionEvent) -> bool + Send + Sync + 'static,
+    {
         self.device_status
-            .wait_for(|this| *this == status)
+            .wait_for(f)
             .await
             .map(drop)
             .wrap_err(ErrorKind::Disconnected)
@@ -728,6 +733,7 @@ pub(crate) mod tests {
 
     use crate::Value;
     use crate::builder::DEFAULT_CHANNEL_SIZE;
+    use crate::event::DeviceStatus;
     use crate::interfaces::Interfaces;
     use crate::state::tests::mock_state;
     use crate::store::StoreCapabilities;
@@ -744,7 +750,7 @@ pub(crate) mod tests {
         pub(crate) client_rx: tokio::sync::mpsc::Receiver<Validated>,
         pub(crate) events: async_channel::Sender<DeviceEvent>,
         pub(crate) status: tokio::sync::watch::Receiver<ConnStatus>,
-        pub(crate) device_status_tx: tokio::sync::watch::Sender<DeviceStatus>,
+        pub(crate) device_status_tx: tokio::sync::watch::Sender<ConnectionEvent>,
     }
 
     impl<S> Deref for TestClient<S>
@@ -790,7 +796,7 @@ pub(crate) mod tests {
         let (status_tx, status_rx) = tokio::sync::watch::channel(initial_status);
 
         let (device_status_tx, device_status_rx) =
-            tokio::sync::watch::channel(DeviceStatus::Unknown);
+            tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Unknown));
 
         let state = mock_state(store, status_tx, interfaces);
 
@@ -853,7 +859,7 @@ pub(crate) mod tests {
 
         client
             .device_status_tx
-            .send(DeviceStatus::Connected)
+            .send(ConnectionEvent::new(DeviceStatus::Connected))
             .unwrap();
 
         let event = client.recv().await.unwrap();
@@ -865,7 +871,7 @@ pub(crate) mod tests {
 
         client
             .device_status_tx
-            .send(DeviceStatus::Disconnected)
+            .send(ConnectionEvent::new(DeviceStatus::Disconnected))
             .unwrap();
 
         let event = client.recv_connection().await.unwrap();
@@ -874,14 +880,15 @@ pub(crate) mod tests {
 
         #[cfg(feature = "encrypted-endpoints")]
         {
-            client
-                .device_status_tx
-                .send(DeviceStatus::Encrypted)
-                .unwrap();
+            let mut expected = ConnectionEvent::new(DeviceStatus::Online);
+            expected.set_encrypted_handshake(true);
+
+            client.device_status_tx.send(expected).unwrap();
 
             let event = client.recv_connection().await.unwrap();
 
-            assert_eq!(event, ConnectionEvent::new(DeviceStatus::Encrypted));
+            assert_eq!(event, expected);
+            assert!(event.supports_encrypted());
         }
     }
 
@@ -892,5 +899,69 @@ pub(crate) mod tests {
         client.disconnect().await.unwrap();
 
         assert_eq!(*client.status.borrow_and_update(), ConnStatus::Disconnect);
+    }
+
+    #[test]
+    fn client_status() {
+        let mut client = mock_client(&[], ConnStatus::Offline);
+
+        assert_eq!(
+            client.get_status(),
+            ConnectionEvent::new(DeviceStatus::Unknown)
+        );
+        assert!(!client.is_registered());
+        assert!(!client.is_connected());
+        assert!(!client.is_online());
+
+        client
+            .device_status_tx
+            .send(ConnectionEvent::new(DeviceStatus::Connected))
+            .unwrap();
+        assert_eq!(
+            client.get_status(),
+            ConnectionEvent::new(DeviceStatus::Connected)
+        );
+        assert!(client.is_registered());
+        assert!(client.is_connected());
+        assert!(!client.is_online());
+
+        client
+            .device_status_tx
+            .send(ConnectionEvent::new(DeviceStatus::Online))
+            .unwrap();
+        assert_eq!(
+            client.get_status(),
+            ConnectionEvent::new(DeviceStatus::Online)
+        );
+        assert!(client.is_registered());
+        assert!(client.is_connected());
+        assert!(client.is_online());
+
+        #[cfg(feature = "encrypted-endpoints")]
+        {
+            assert!(!client.get_status().supports_encrypted());
+
+            let mut encrypted = ConnectionEvent::new(DeviceStatus::Online);
+            encrypted.set_encrypted_handshake(true);
+
+            client.device_status_tx.send(encrypted).unwrap();
+            assert_eq!(client.get_status(), encrypted);
+            assert!(client.get_status().supports_encrypted());
+            assert!(client.is_registered());
+            assert!(client.is_connected());
+            assert!(client.is_online());
+        }
+
+        client
+            .device_status_tx
+            .send(ConnectionEvent::new(DeviceStatus::Disconnected))
+            .unwrap();
+        assert_eq!(
+            client.get_status(),
+            ConnectionEvent::new(DeviceStatus::Disconnected)
+        );
+        assert!(client.is_registered());
+        assert!(!client.is_connected());
+        assert!(!client.is_online());
     }
 }
