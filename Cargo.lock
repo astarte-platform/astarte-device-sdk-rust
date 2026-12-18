@@ -270,11 +270,16 @@ dependencies = [
 name = "astarte-device-tls"
 version = "0.16.0-alpha.3"
 dependencies = [
+ "astarte-device-error",
  "aws-lc-rs",
  "cfg-if",
+ "rcgen",
  "rustls",
  "rustls-native-certs",
+ "rustls-pemfile",
  "rustls-platform-verifier",
+ "tempfile",
+ "tokio",
  "tracing",
  "webpki-roots",
 ]

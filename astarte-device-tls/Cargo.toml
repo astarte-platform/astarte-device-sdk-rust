@@ -35,10 +35,18 @@ platform-verifier = ["dep:rustls-platform-verifier"]
 webpki-roots = ["dep:webpki-roots"]
 
 [dependencies]
+astarte-device-error.workspace = true
 aws-lc-rs.workspace = true
 cfg-if.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
+rustls-pemfile.workspace = true
 rustls-platform-verifier = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["fs"] }
 tracing.workspace = true
 webpki-roots = { workspace = true, optional = true }
+
+[dev-dependencies]
+rcgen = { workspace = true, features = ["pem", "crypto", "aws_lc_rs"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
