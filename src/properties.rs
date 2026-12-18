@@ -61,7 +61,7 @@ impl Display for PurgePropError {
 }
 
 /// Trait to access the stored properties.
-pub trait PropAccess {
+pub trait PropAccess: Send + Sync + 'static {
     /// Get the value of a property given the interface and path.
     ///
     /// ```no_run

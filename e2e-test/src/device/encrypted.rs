@@ -18,7 +18,6 @@
 
 use std::time::Duration;
 
-use astarte_device_sdk::DeviceStatus;
 use astarte_device_sdk::prelude::*;
 use eyre::Context;
 use tracing::instrument;
@@ -53,7 +52,7 @@ impl InterfaceData for EncryptedDeviceDatastream {
 pub(crate) async fn check(channel: &mut Channel, client: &mut AstarteClient) -> eyre::Result<()> {
     tokio::time::timeout(
         Duration::from_secs(5),
-        client.wait_for_status(DeviceStatus::Encrypted),
+        client.wait_for_status(|s| s.supports_encrypted()),
     )
     .await
     .wrap_err("timed out waiting for encrypted handshake")??;

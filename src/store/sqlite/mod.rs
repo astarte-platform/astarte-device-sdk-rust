@@ -596,9 +596,9 @@ impl PropertyStore for SqliteStore {
         Ok(updated > 0)
     }
 
-    async fn load_prop(
+    async fn load_prop<'a>(
         &self,
-        property: &PropertyMapping<'_>,
+        property: &'a PropertyMapping<'a>,
     ) -> Result<Option<StoredProp>, Error<StoreError>> {
         let opt_record = self
             .pool
@@ -651,9 +651,9 @@ impl PropertyStore for SqliteStore {
         }
     }
 
-    async fn unset_prop(
+    async fn unset_prop<'a>(
         &self,
-        property: &PropertyMapping<'_>,
+        property: &'a PropertyMapping<'a>,
         updated_at: UpdatedAt,
     ) -> Result<PropMetadata, Error<StoreError>> {
         let interface_name = property.interface_name().to_string();

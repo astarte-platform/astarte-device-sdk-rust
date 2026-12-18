@@ -142,9 +142,9 @@ impl PropertyStore for MemoryStore {
         }
     }
 
-    async fn load_prop(
+    async fn load_prop<'a>(
         &self,
-        property: &PropertyMapping<'_>,
+        property: &'a PropertyMapping<'a>,
     ) -> Result<Option<StoredProp>, Error<StoreError>> {
         let key = Key {
             interface: property.interface_name().to_string(),
@@ -191,9 +191,9 @@ impl PropertyStore for MemoryStore {
         }
     }
 
-    async fn unset_prop(
+    async fn unset_prop<'a>(
         &self,
-        property: &PropertyMapping<'_>,
+        property: &'a PropertyMapping<'a>,
         updated_at: UpdatedAt,
     ) -> Result<PropMetadata, Error<StoreError>> {
         let key = Key {

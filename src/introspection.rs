@@ -25,7 +25,7 @@ use astarte_interfaces::Interface;
 use crate::error::AstarteError;
 
 /// Trait that permits a client to manage  the interfaces in the device introspection.
-pub trait DeviceIntrospection {
+pub trait DeviceIntrospection: Send + Sync + 'static {
     /// Returns a reference to the [`Interface`] with the given name.
     fn get_interface<F, O>(&self, interface_name: &str, f: F) -> impl Future<Output = O> + Send
     where

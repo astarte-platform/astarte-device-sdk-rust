@@ -21,7 +21,7 @@ use std::path::Path;
 use astarte_device_sdk::aggregate::AstarteObject;
 use astarte_device_sdk::astarte_interfaces::Interface;
 use astarte_device_sdk::error::AstarteError;
-use astarte_device_sdk::event::{ConnectionEvent, DeviceStatus, Event};
+use astarte_device_sdk::event::{ConnectionEvent, Event};
 use astarte_device_sdk::introspection::DeviceIntrospection;
 use astarte_device_sdk::properties::PropAccess;
 use astarte_device_sdk::store::StoredProp;
@@ -109,9 +109,14 @@ mock! {
 
         fn is_connected(&mut self) -> bool;
 
-        fn get_status(&mut self) -> DeviceStatus;
+        fn is_online(&mut self) -> bool;
 
-        async fn wait_for_status(&mut self, status: DeviceStatus) -> Result<(), AstarteError>;
+        fn get_status(&mut self) -> ConnectionEvent;
+
+        async fn wait_for_status<F>(&mut self, f: F ) -> Result<(), AstarteError>
+        where
+            F: FnMut(&ConnectionEvent) -> bool + Send + Sync + 'static;
+
     }
 
     impl PropAccess for DeviceClient {

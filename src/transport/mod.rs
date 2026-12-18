@@ -53,7 +53,7 @@ pub mod mqtt;
 #[cfg(test)]
 pub(crate) mod mock;
 
-pub(crate) trait Transport: Send + Sync {
+pub(crate) trait Transport: Send + Sync + 'static {
     /// Function called by [`DeviceConnection`](crate::connection::DeviceConnection) when the
     /// connecting to the cloud.
     ///
@@ -108,7 +108,7 @@ pub(crate) trait Decode: Send + Sync {
 /// A connection should manage only the cleanup of the stored publishes.
 ///
 /// It's generic over the id provided by the store for the retention.
-pub(crate) trait Sender: Send + Sync {
+pub(crate) trait Sender: Send + Sync + 'static {
     /// After connecting send handshake messages
     ///
     /// This needs to retry errors internally.
@@ -212,7 +212,7 @@ pub(crate) trait Encode: Clone + Send + Sync {
     fn serialize_object(&self, data: &ValidatedObject) -> Result<Vec<u8>, AstarteError>;
 }
 
-pub(crate) trait Introspection {
+pub(crate) trait Introspection: Send + Sync + 'static {
     /// Called when an interface gets added to the device interface list.
     /// This method should convey to the server that a new interface got added.
     fn add_interface<S>(

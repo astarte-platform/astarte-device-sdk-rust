@@ -237,10 +237,23 @@ impl<'a, T> RetryFuture<'a, T> {
     }
 
     /// Retries the action
-    pub(crate) async fn retry<R>(&mut self, action: &mut R) -> Result<Option<R::Out>, R::Err>
+    pub(crate) fn retry<R>(
+        &mut self,
+        action: &mut R,
+    ) -> impl Future<Output = Result<Option<R::Out>, R::Err>> + Send
     where
         R: RetryAction,
-        T: SharedStateExt,
+        T: SharedStateExt + Sync,
+    {
+        // Explicit `+ Send` return bound avoids higher-ranked lifetime errors in callers
+        // when proving `Send` across `RetryAction::make`'s RPITIT future.
+        self.retry_inner(action)
+    }
+
+    async fn retry_inner<R>(&mut self, action: &mut R) -> Result<Option<R::Out>, R::Err>
+    where
+        R: RetryAction,
+        T: SharedStateExt + Sync,
     {
         while let Some(res) = self.call(action.make()).await? {
             match res {
@@ -255,7 +268,7 @@ impl<'a, T> RetryFuture<'a, T> {
     }
 }
 
-pub(crate) trait RetryAction {
+pub(crate) trait RetryAction: Send {
     type Out: Send + 'static;
     type Err: Send + 'static;
 

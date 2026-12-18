@@ -82,9 +82,9 @@ pub trait PropertyStore: Send + Sync + 'static {
     ) -> impl Future<Output = Result<PropMetadata, Error<StoreError>>> + Send;
 
     /// Unset a property from the database.
-    fn unset_prop(
+    fn unset_prop<'a>(
         &self,
-        property: &PropertyMapping<'_>,
+        property: &'a PropertyMapping<'a>,
         updated_at: UpdatedAt,
     ) -> impl Future<Output = Result<PropMetadata, Error<StoreError>>> + Send;
 
@@ -92,9 +92,9 @@ pub trait PropertyStore: Send + Sync + 'static {
     ///
     /// The property store should delete the property from the database if the major version of the
     /// interface does not match the one provided.
-    fn load_prop(
+    fn load_prop<'a>(
         &self,
-        property: &PropertyMapping<'_>,
+        property: &'a PropertyMapping<'a>,
     ) -> impl Future<Output = Result<Option<StoredProp>, Error<StoreError>>> + Send;
 
     /// Update state flag of a property only if the value matches the expected one

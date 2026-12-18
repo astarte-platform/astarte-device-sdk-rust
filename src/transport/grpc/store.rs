@@ -182,9 +182,9 @@ where
             .await
     }
 
-    async fn load_prop(
+    async fn load_prop<'a>(
         &self,
-        property: &PropertyMapping<'_>,
+        property: &'a PropertyMapping<'a>,
     ) -> Result<Option<StoredProp>, Error<StoreError>> {
         if property.ownership() == Ownership::Server {
             let server_prop = self.grpc_server_prop(property).await;
@@ -203,9 +203,9 @@ where
         self.inner.load_prop(property).await
     }
 
-    async fn unset_prop(
+    async fn unset_prop<'a>(
         &self,
-        property: &PropertyMapping<'_>,
+        property: &'a PropertyMapping<'a>,
         updated_at: UpdatedAt,
     ) -> Result<PropMetadata, Error<StoreError>> {
         self.inner.unset_prop(property, updated_at).await
