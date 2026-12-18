@@ -136,9 +136,7 @@ impl MqttConnection {
                     .secret(resp.pub_key())
                     .map_kind(|k| ErrorKind::Mqtt(MqttError::Encryption(k)))?;
 
-                use crate::connection::DeviceStatusExt;
-                ctx.device_status
-                    .set_device_status(crate::event::DeviceStatus::Encrypted);
+                ctx.state.set_encrypted(ctx.device_status);
 
                 Ok(())
             }
@@ -155,12 +153,7 @@ impl MqttConnection {
                 // FIXME: check the error code and retry
                 error!(%error, "encrypted exchange failed");
 
-                use crate::connection::DeviceStatusExt;
-                let status = match ctx.state.connection() {
-                    crate::state::ConnStatus::Online => crate::event::DeviceStatus::Online,
-                    _ => crate::event::DeviceStatus::Connected,
-                };
-                ctx.device_status.set_device_status(status);
+                ctx.state.clear_encrypted(ctx.device_status);
 
                 Ok(())
             }
@@ -598,5 +591,63 @@ mod tests {
             *device_status_rx.borrow_and_update(),
             DeviceStatus::Connected
         );
+    }
+
+    #[tokio::test]
+    async fn handle_exchange_resp_deferred_until_online() {
+        let (_mqtt_client, mqtt_connection) =
+            mock_mqtt_connection(AsyncClient::default(), EventLoop::default()).await;
+
+        mqtt_connection.encrypted.lock().await.init().unwrap();
+
+        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Connected {
+            session_present: false,
+        });
+        let state = ConnectionState::new(Arc::new(mock_state(
+            MemoryStore::new(),
+            status_tx,
+            Interfaces::new(),
+        )));
+        let (events_tx, _events_rx) = async_channel::bounded(DEFAULT_CHANNEL_SIZE.get());
+        let (device_status_tx, mut device_status_rx) =
+            tokio::sync::watch::channel(DeviceStatus::Connected);
+
+        let ctx = ConnectionCtx {
+            state: &state,
+            events: &events_tx,
+            device_status: &device_status_tx,
+        };
+
+        let resp = ExchangeResp {
+            seq: 0,
+            pub_key: cose_key(),
+        };
+        let publish = rumqttc::Publish::new(
+            "realm/device_id/control/keyAgreement/1",
+            rumqttc::QoS::ExactlyOnce,
+            minicbor::to_vec(&resp).unwrap(),
+        );
+        mqtt_connection.handle_publish(&ctx, publish).await.unwrap();
+
+        // Still Connected because ConnStatus is not Online yet
+        assert_eq!(
+            *device_status_rx.borrow_and_update(),
+            DeviceStatus::Connected
+        );
+
+        // Once ResendCtx marks the connection online, status transitions directly to Encrypted
+        state.set_online(&device_status_tx);
+        assert_eq!(
+            *device_status_rx.borrow_and_update(),
+            DeviceStatus::Encrypted
+        );
+
+        // After going offline, encrypted state is reset so the next online transition is Online
+        state.set_connection(ConnStatus::Offline);
+        state.set_connection(ConnStatus::Connected {
+            session_present: false,
+        });
+        state.set_online(&device_status_tx);
+        assert_eq!(*device_status_rx.borrow_and_update(), DeviceStatus::Online);
     }
 }

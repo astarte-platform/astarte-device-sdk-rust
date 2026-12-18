@@ -25,13 +25,12 @@ use astarte_interfaces::{AggregationIndividual, MappingPath};
 use tracing::{debug, error, info, instrument, trace, warn};
 
 use crate::DeviceStatus;
-use crate::connection::DeviceStatusExt;
 use crate::error::{AstarteError, ErrorKind};
 use crate::interfaces::Interfaces;
 use crate::retention::memory::ItemValue;
 use crate::retention::{RetentionId, StoredRetention};
 use crate::retry::RetryAction;
-use crate::state::{ConnStatus, ConnectionState};
+use crate::state::ConnectionState;
 use crate::store::{PropertyState, StoreCapabilities, UpdatedAt};
 use crate::transport::Sender;
 use crate::validate::properties::{ValidatedProperty, ValidatedUnset};
@@ -93,8 +92,7 @@ where
             debug!(total_sent)
         }
 
-        self.state.set_connection(ConnStatus::Online);
-        self.device_status.set_device_status(DeviceStatus::Online);
+        self.state.set_online(self.device_status);
 
         info!("all packet sent");
 
@@ -357,5 +355,34 @@ mod tests {
 
         assert_eq!(res, ControlFlow::Break(()));
         assert_eq!(*this.device_status.borrow(), DeviceStatus::Online);
+    }
+
+    #[cfg(feature = "encrypted-endpoints")]
+    #[tokio::test]
+    async fn resend_sets_encrypted_when_already_exchanged() {
+        let (mut this, _client_tx) = mock_sender_task(
+            MemoryStore::new(),
+            &[],
+            ConnStatus::Connected {
+                session_present: false,
+            },
+        );
+
+        this.state.set_encrypted(&this.device_status);
+        assert_ne!(*this.device_status.borrow(), DeviceStatus::Encrypted);
+
+        let interfaces = this.state.interfaces().read().await;
+
+        let mut ctx = ResendCtx {
+            sender: &mut this.sender,
+            state: &this.state,
+            device_status: &this.device_status,
+            interfaces: &interfaces,
+        };
+
+        let res = ctx.resend().await.unwrap();
+
+        assert_eq!(res, ControlFlow::Break(()));
+        assert_eq!(*this.device_status.borrow(), DeviceStatus::Encrypted);
     }
 }

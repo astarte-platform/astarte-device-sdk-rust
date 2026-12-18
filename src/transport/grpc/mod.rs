@@ -812,6 +812,8 @@ impl ConnectionConfig for Grpc {
             retention_ctx: state.retention_ctx,
             interfaces: state.interfaces,
             status: state.status,
+            #[cfg(feature = "encrypted-endpoints")]
+            encrypted: state.encrypted,
             cert_expiry: state.cert_expiry,
             volatile_store: state.volatile_store,
             store,

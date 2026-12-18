@@ -18,6 +18,8 @@
 
 use std::fmt::Display;
 use std::sync::Arc;
+#[cfg(feature = "encrypted-endpoints")]
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
 
@@ -29,7 +31,9 @@ use tracing::debug;
 use tracing::error;
 use tracing::instrument;
 
+use crate::DeviceStatus;
 use crate::builder::Config;
+use crate::connection::DeviceStatusExt;
 use crate::interfaces::Interfaces;
 use crate::retention;
 use crate::retention::TimestampMillis;
@@ -97,6 +101,8 @@ pub struct SharedState<S> {
     pub(crate) retention_ctx: Context,
     pub(crate) interfaces: RwLock<Interfaces>,
     pub(crate) status: tokio::sync::watch::Sender<ConnStatus>,
+    #[cfg(feature = "encrypted-endpoints")]
+    pub(crate) encrypted: AtomicBool,
     pub(crate) cert_expiry: RwLock<Option<Timestamp>>,
     pub(crate) volatile_store: VolatileStore,
     pub(crate) store: S,
@@ -121,6 +127,8 @@ impl<S> SharedState<S> {
             property_ctx: Context::new(),
             retention_ctx: Context::new(),
             status,
+            #[cfg(feature = "encrypted-endpoints")]
+            encrypted: AtomicBool::new(false),
             cert_expiry: RwLock::new(None),
             store,
             backoff: Mutex::new(backoff),
@@ -213,11 +221,6 @@ impl<S> ConnectionState<S> {
         self.0.status.borrow().should_exit()
     }
 
-    #[cfg(feature = "encrypted-endpoints")]
-    pub(crate) fn connection(&self) -> ConnStatus {
-        *self.0.status.borrow()
-    }
-
     pub(crate) fn subscribe_connection(&self) -> tokio::sync::watch::Receiver<ConnStatus> {
         self.0.status.subscribe()
     }
@@ -233,6 +236,14 @@ impl<S> ConnectionState<S> {
             _ => {
                 debug!("connection status updated");
 
+                #[cfg(feature = "encrypted-endpoints")]
+                if matches!(
+                    new,
+                    ConnStatus::Offline | ConnStatus::Disconnect | ConnStatus::Closed
+                ) {
+                    self.0.encrypted.store(false, Ordering::Release);
+                }
+
                 *status = new;
 
                 true
@@ -240,7 +251,70 @@ impl<S> ConnectionState<S> {
         });
     }
 
+    #[instrument(skip(self, device_status))]
+    pub(crate) fn set_online(&self, device_status: &tokio::sync::watch::Sender<DeviceStatus>) {
+        self.0.status.send_if_modified(|status| match status {
+            ConnStatus::Disconnect | ConnStatus::Closed => {
+                debug!("connection disconnected, not updating state");
+
+                false
+            }
+            _ => {
+                debug!("connection status updated");
+
+                *status = ConnStatus::Online;
+
+                #[cfg(feature = "encrypted-endpoints")]
+                let next = if self.0.encrypted.load(Ordering::Acquire) {
+                    DeviceStatus::Encrypted
+                } else {
+                    DeviceStatus::Online
+                };
+                #[cfg(not(feature = "encrypted-endpoints"))]
+                let next = DeviceStatus::Online;
+
+                device_status.set_device_status(next);
+
+                true
+            }
+        });
+    }
+
+    #[cfg(feature = "encrypted-endpoints")]
+    #[instrument(skip(self, device_status))]
+    pub(crate) fn set_encrypted(&self, device_status: &tokio::sync::watch::Sender<DeviceStatus>) {
+        self.0.status.send_if_modified(|status| {
+            self.0.encrypted.store(true, Ordering::Release);
+
+            if *status == ConnStatus::Online {
+                device_status.set_device_status(DeviceStatus::Encrypted);
+            }
+
+            false
+        });
+    }
+
+    #[cfg(feature = "encrypted-endpoints")]
+    #[instrument(skip(self, device_status))]
+    pub(crate) fn clear_encrypted(&self, device_status: &tokio::sync::watch::Sender<DeviceStatus>) {
+        self.0.status.send_if_modified(|status| {
+            self.0.encrypted.store(false, Ordering::Release);
+
+            let next = if *status == ConnStatus::Online {
+                DeviceStatus::Online
+            } else {
+                DeviceStatus::Connected
+            };
+            device_status.set_device_status(next);
+
+            false
+        });
+    }
+
     pub(crate) fn close_connection(&self) {
+        #[cfg(feature = "encrypted-endpoints")]
+        self.0.encrypted.store(false, Ordering::Release);
+
         if let Err(error) = self.0.status.send(ConnStatus::Closed) {
             error!(%error, "couldn't close the connection");
         }
