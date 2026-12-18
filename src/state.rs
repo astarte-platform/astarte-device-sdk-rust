@@ -213,6 +213,11 @@ impl<S> ConnectionState<S> {
         self.0.status.borrow().should_exit()
     }
 
+    #[cfg(feature = "encrypted-endpoints")]
+    pub(crate) fn connection(&self) -> ConnStatus {
+        *self.0.status.borrow()
+    }
+
     pub(crate) fn subscribe_connection(&self) -> tokio::sync::watch::Receiver<ConnStatus> {
         self.0.status.subscribe()
     }

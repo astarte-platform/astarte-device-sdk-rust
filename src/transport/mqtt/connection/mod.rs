@@ -156,8 +156,11 @@ impl MqttConnection {
                 error!(%error, "encrypted exchange failed");
 
                 use crate::connection::DeviceStatusExt;
-                ctx.device_status
-                    .set_device_status(crate::event::DeviceStatus::Connected);
+                let status = match ctx.state.connection() {
+                    crate::state::ConnStatus::Online => crate::event::DeviceStatus::Online,
+                    _ => crate::event::DeviceStatus::Connected,
+                };
+                ctx.device_status.set_device_status(status);
 
                 Ok(())
             }
@@ -540,6 +543,44 @@ mod tests {
             *device_status_rx.borrow_and_update(),
             DeviceStatus::Encrypted
         );
+
+        let failed = ExchangeFailed {
+            seq: 1,
+            error_code: 1,
+            error_message: "failed".into(),
+        };
+        let publish = rumqttc::Publish::new(
+            "realm/device_id/control/keyAgreement/4",
+            rumqttc::QoS::ExactlyOnce,
+            minicbor::to_vec(&failed).unwrap(),
+        );
+        mqtt_connection.handle_publish(&ctx, publish).await.unwrap();
+
+        assert_eq!(*device_status_rx.borrow_and_update(), DeviceStatus::Online);
+    }
+
+    #[tokio::test]
+    async fn handle_exchange_failed_before_online() {
+        let (_mqtt_client, mqtt_connection) =
+            mock_mqtt_connection(AsyncClient::default(), EventLoop::default()).await;
+
+        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Connected {
+            session_present: false,
+        });
+        let state = ConnectionState::new(Arc::new(mock_state(
+            MemoryStore::new(),
+            status_tx,
+            Interfaces::new(),
+        )));
+        let (events_tx, _events_rx) = async_channel::bounded(DEFAULT_CHANNEL_SIZE.get());
+        let (device_status_tx, mut device_status_rx) =
+            tokio::sync::watch::channel(DeviceStatus::Connected);
+
+        let ctx = ConnectionCtx {
+            state: &state,
+            events: &events_tx,
+            device_status: &device_status_tx,
+        };
 
         let failed = ExchangeFailed {
             seq: 1,
