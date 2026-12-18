@@ -52,6 +52,7 @@ pub(crate) mod state;
 pub mod store;
 pub mod transport;
 pub mod types;
+pub mod utils;
 mod validate;
 
 /// Re-exported internal structs

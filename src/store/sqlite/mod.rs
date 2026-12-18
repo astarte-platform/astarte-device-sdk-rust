@@ -30,7 +30,7 @@ use astarte_interfaces::{Properties, Schema};
 use jiff::Timestamp;
 use rusqlite::ToSql;
 use rusqlite::types::{FromSql, FromSqlError};
-use serde::{Deserialize, Serialize};
+
 use statements::include_query;
 use tracing::{debug, error, info, instrument, trace};
 
@@ -43,6 +43,7 @@ use super::{
     StoredProp, UpdatedAt,
 };
 use crate::store::sqlite::options::SqliteOptions;
+use crate::utils::Size;
 use crate::{
     store::PropertyState,
     transport::mqtt::payload::Payload,
@@ -150,56 +151,7 @@ impl FromSql for RecordOwnership {
     }
 }
 
-/// Dimension of the database
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
-#[serde(tag = "unit", content = "value")]
-pub enum Size {
-    /// Dimension expressed in KiloBytes
-    #[serde(rename = "kb")]
-    Kb(NonZero<u64>),
-    /// Dimension expressed in MegaBytes
-    #[serde(rename = "mb")]
-    Mb(NonZero<u64>),
-    /// Dimension expressed in GigaBytes
-    #[serde(rename = "gb")]
-    Gb(NonZero<u64>),
-    /// Dimension expressed in KibiBytes
-    #[serde(rename = "kib")]
-    KiB(NonZero<u64>),
-    /// Dimension expressed in MebiBytes
-    #[serde(rename = "mib")]
-    MiB(NonZero<u64>),
-    /// Dimension expressed in GibiBytes
-    #[serde(rename = "gib")]
-    GiB(NonZero<u64>),
-}
-
 impl Size {
-    const ONE: NonZero<u32> = NonZero::<u32>::new(1).unwrap();
-
-    const KB: NonZero<u64> = NonZero::<u64>::new(1000).unwrap();
-    const MB: NonZero<u64> = NonZero::<u64>::new(1000 * 1000).unwrap();
-    const GB: NonZero<u64> = NonZero::<u64>::new(1000 * 1000 * 1000).unwrap();
-    const KI_B: NonZero<u64> = NonZero::<u64>::new(1024).unwrap();
-    const MI_B: NonZero<u64> = NonZero::<u64>::new(1024 * 1024).unwrap();
-    const GI_B: NonZero<u64> = NonZero::<u64>::new(1024 * 1024 * 1024).unwrap();
-
-    /// Convert the size to bytes
-    const fn to_bytes(self) -> NonZero<u64> {
-        match self {
-            Size::Kb(kb) => kb.saturating_mul(Self::KB),
-            Size::Mb(mb) => mb.saturating_mul(Self::MB),
-            Size::Gb(gb) => gb.saturating_mul(Self::GB),
-            Size::KiB(kib) => kib.saturating_mul(Self::KI_B),
-            Size::MiB(mib) => mib.saturating_mul(Self::MI_B),
-            Size::GiB(gib) => gib.saturating_mul(Self::GI_B),
-        }
-    }
-
-    const fn to_kibibytes_ceil(self) -> u64 {
-        self.to_bytes().get().div_ceil(1024)
-    }
-
     /// Approximate the max page count with the page size, with a minimum of 1 page
     #[instrument]
     fn into_page_count(self, page_size: NonZero<u64>) -> NonZero<u32> {

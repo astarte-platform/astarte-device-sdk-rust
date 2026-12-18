@@ -18,6 +18,7 @@
 
 use std::collections::HashMap;
 
+use astarte_device_sdk::error::ErrorKind;
 use astarte_device_sdk::{AstarteData, Client};
 use eyre::ensure;
 use jiff::Timestamp;
@@ -88,6 +89,43 @@ impl InterfaceData for CustomDeviceDatastream {
     }
 }
 
+/// Send a stored binary blob over the default maximum payload size (1 MiB).
+///
+/// The size is checked before the payload is stored, so the endpoint must have retention stored.
+/// Afterwards a small payload must be the next event received, so the rejected one was never
+/// stored nor sent.
+async fn check_payload_too_large(
+    channel: &mut Channel,
+    client: &mut AstarteClient,
+) -> eyre::Result<()> {
+    let interface_name = CustomDeviceDatastream::interface();
+    let path = "/storedBinaryblob";
+    let data = AstarteData::BinaryBlob(vec![0; 1024 * 1024 + 1]);
+
+    let err = client
+        .send_individual_with_timestamp(&interface_name, path, data, Timestamp::now())
+        .await
+        .err()
+        .ok_or_else(|| eyre::eyre!("payload over the maximum was accepted"))?;
+
+    ensure!(
+        *err.kind() == ErrorKind::PayloadTooLarge,
+        "expected a payload too large error, got: {err}"
+    );
+
+    let data = AstarteData::BinaryBlob(vec![0]);
+    client
+        .send_individual_with_timestamp(&interface_name, path, data.clone(), Timestamp::now())
+        .await?;
+
+    let event = channel.next_data_event().await?;
+    ensure!(event.interface == interface_name);
+    ensure!(event.path == path);
+    check_astarte_value(&data, &event.value)?;
+
+    Ok(())
+}
+
 pub(crate) async fn validate_individual<T>(
     channel: &mut Channel,
     client: &mut AstarteClient,
@@ -129,6 +167,7 @@ pub(crate) async fn check(channel: &mut Channel, client: &mut AstarteClient) -> 
     validate_individual::<DeviceDatastream>(channel, client).await?;
     validate_individual::<DeviceDatastreamOverflow>(channel, client).await?;
     validate_individual::<CustomDeviceDatastream>(channel, client).await?;
+    check_payload_too_large(channel, client).await?;
 
     Ok(())
 }

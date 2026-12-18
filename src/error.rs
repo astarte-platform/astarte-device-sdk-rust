@@ -47,6 +47,8 @@ pub enum ErrorKind {
     Session(SessionError),
     /// Couldn't complete retention operation
     Retention(RetentionError),
+    /// Payloads exceeds the configured maximum size
+    PayloadTooLarge,
     /// Couldn't configure TLS
     Tls,
     /// Operation timed out
@@ -77,6 +79,7 @@ impl Display for ErrorKind {
             ErrorKind::Retention(retention_error) => {
                 write!(f, "retention operation failed {retention_error}")
             }
+            ErrorKind::PayloadTooLarge => write!(f, "payload size error"),
             ErrorKind::Tls => write!(f, "TLS configuration error"),
             ErrorKind::Timeout => write!(f, "timeout reached"),
             ErrorKind::Disconnected => write!(f, "device is disconnected"),
@@ -166,6 +169,21 @@ impl Display for InterfaceError {
             InterfaceError::MappingRequired => write!(f, "invalid required object mapping"),
         }
     }
+}
+
+/// Error for the payload
+///
+/// Returned when a payload sent or stored by the device is not valid.
+pub(crate) fn payload_error(
+    ctx: &'static str,
+    interface: impl Display,
+    path: impl Display,
+    size: usize,
+    max: u64,
+) -> AstarteError {
+    Error::with(ErrorKind::PayloadTooLarge, ctx).set_ctx(format!(
+        "for {interface}{path} payload of {size} over maximum of {max} bytes"
+    ))
 }
 
 /// An error reporter that prints an error and its sources.

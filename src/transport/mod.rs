@@ -24,6 +24,8 @@
 //! The module includes traits for publishing and receiving Astarte data over a connection,
 //! as well as registering and managing interfaces on a device.
 
+use std::cmp::Ordering;
+use std::fmt::Display;
 use std::ops::ControlFlow;
 
 use astarte_interfaces::schema::Ownership;
@@ -35,12 +37,13 @@ use jiff::Timestamp;
 
 use crate::aggregate::AstarteObject;
 use crate::connection::incoming::ctx::ConnectionCtx;
-use crate::error::AstarteError;
+use crate::error::{AstarteError, payload_error};
 use crate::interfaces::{self, Interfaces, MappingRef};
 use crate::retention::{PublishInfo, RetentionId};
 use crate::state::ConnectionState;
 use crate::store::StoreCapabilities;
 use crate::types::AstarteData;
+use crate::utils::Size;
 use crate::validate::individual::ValidatedIndividual;
 use crate::validate::object::ValidatedObject;
 use crate::validate::properties::{ValidatedProperty, ValidatedUnset};
@@ -212,6 +215,25 @@ pub(crate) trait Encode: Clone + Send + Sync {
     fn serialize_object(&self, data: &ValidatedObject) -> Result<Vec<u8>, AstarteError>;
 }
 
+/// Checks that an encoded payload doesn't exceed the maximum size.
+///
+/// A payload exactly as big as the maximum is valid.
+pub(crate) fn check_payload_size(
+    ctx: &'static str,
+    interface: impl Display,
+    path: impl Display,
+    size: usize,
+    max: Size,
+) -> Result<(), AstarteError> {
+    let size_bytes = u64::try_from(size).unwrap_or(u64::MAX);
+    let max_bytes = max.to_bytes().get();
+
+    match size_bytes.cmp(&max_bytes) {
+        Ordering::Less | Ordering::Equal => Ok(()),
+        Ordering::Greater => Err(payload_error(ctx, interface, path, size, max_bytes)),
+    }
+}
+
 pub(crate) trait Introspection {
     /// Called when an interface gets added to the device interface list.
     /// This method should convey to the server that a new interface got added.
@@ -296,5 +318,39 @@ impl<'a> From<&'a Interface> for RemovedInterface {
             version_major: value.version_major(),
             version_minor: value.version_minor(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZero;
+
+    use super::*;
+
+    /// 1 KB = 1000 bytes
+    fn check(size: usize) -> Result<(), AstarteError> {
+        let max = Size::Kb(NonZero::new(1).unwrap());
+
+        check_payload_size("test", "org.example.Interface", "/path", size, max)
+    }
+
+    #[test]
+    fn empty_payload_is_valid() {
+        assert!(check(0).is_ok());
+    }
+
+    #[test]
+    fn payload_below_max_is_valid() {
+        assert!(check(999).is_ok());
+    }
+
+    #[test]
+    fn payload_equal_to_max_is_valid() {
+        assert!(check(1000).is_ok());
+    }
+
+    #[test]
+    fn payload_above_max_is_rejected() {
+        assert!(check(1001).is_err());
     }
 }
