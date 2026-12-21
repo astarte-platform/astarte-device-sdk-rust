@@ -36,7 +36,6 @@ pub(crate) mod ctx;
 pub(crate) struct ReceiverTask<C, S> {
     pub(crate) connection: C,
     pub(crate) state: ConnectionState<S>,
-    pub(crate) status_rx: tokio::sync::watch::Receiver<ConnStatus>,
     pub(crate) events: async_channel::Sender<DeviceEvent>,
     pub(crate) device_status: tokio::sync::watch::Sender<ConnectionEvent>,
     /// First connection flags.
@@ -56,8 +55,8 @@ impl<C, S> ReceiverTask<C, S> {
         }
     }
 
-    fn should_exit(&mut self) -> bool {
-        self.status_rx.borrow_and_update().should_exit()
+    async fn should_exit(&self) -> bool {
+        self.state.should_exit().await
     }
 
     #[instrument(skip(self))]
@@ -66,16 +65,13 @@ impl<C, S> ReceiverTask<C, S> {
         C: Transport,
         S: StoreCapabilities,
     {
-        'conn: while !self.should_exit() {
+        'conn: while !self.should_exit().await {
             debug!("receiver connecting");
 
             self.device_status
                 .set_device_status(DeviceStatus::Connecting);
 
-            let mut backoff = RetryFuture {
-                rx: &mut self.status_rx,
-                state: &self.state,
-            };
+            let retry = RetryFuture { state: &self.state };
 
             let mut connect = ConnectAction {
                 first: &mut self.first,
@@ -83,12 +79,13 @@ impl<C, S> ReceiverTask<C, S> {
                 connection: &mut self.connection,
             };
 
-            let Some(session_present) = backoff.retry(&mut connect).await? else {
+            let Some(session_present) = retry.retry(&mut connect).await? else {
                 break 'conn;
             };
 
             self.state
-                .set_connection(ConnStatus::Connected { session_present });
+                .set_connection(ConnStatus::Connected { session_present })
+                .await;
             self.device_status
                 .set_device_status(DeviceStatus::Connected);
 
@@ -99,14 +96,14 @@ impl<C, S> ReceiverTask<C, S> {
                 device_status: &self.device_status,
             };
 
-            match backoff.or_closed(self.connection.poll(&ctx)).await {
+            match retry.or_closed(self.connection.poll(&ctx)).await {
                 Some(Ok(())) => {
                     debug!("receiver disconnected");
                 }
                 Some(Err(err)) => {
                     self.device_status
                         .set_device_status(DeviceStatus::Disconnected);
-                    self.state.close_connection();
+                    self.state.close_connection().await;
 
                     return Err(err);
                 }
@@ -119,20 +116,15 @@ impl<C, S> ReceiverTask<C, S> {
                 .set_device_status(DeviceStatus::Disconnected);
 
             // We do not cancel the poll and let it disconnect by itself
-            if self.should_exit() {
+            if self.should_exit().await {
                 break;
             }
 
-            self.state.set_connection(ConnStatus::Offline);
+            self.state.set_connection(ConnStatus::Offline).await;
 
             // Wait before retrying
-            let mut retry = RetryFuture {
-                rx: &mut self.status_rx,
-                state: &self.state,
-            };
-
             if retry.backoff().await.is_none() {
-                self.state.close_connection();
+                self.state.close_connection().await;
 
                 break;
             }
@@ -140,7 +132,7 @@ impl<C, S> ReceiverTask<C, S> {
 
         self.device_status
             .set_device_status(DeviceStatus::Disconnected);
-        self.state.close_connection();
+        self.state.close_connection().await;
 
         info!("disconnected receiver exiting");
 
@@ -204,18 +196,16 @@ pub(crate) mod tests {
         async_channel::Receiver<DeviceEvent>,
         tokio::sync::watch::Receiver<ConnectionEvent>,
     ) {
-        let (status_tx, status_rx) = tokio::sync::watch::channel(initial_status);
         let (events_tx, events_rx) = async_channel::bounded(DEFAULT_CHANNEL_SIZE.get());
         let (device_status_tx, device_status_rx) =
             tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Unknown));
 
         let interfaces =
             Interfaces::from_iter(interfaces.iter().map(|i| Interface::from_str(i).unwrap()));
-        let state = ConnectionState::new(Arc::new(mock_state(store, status_tx, interfaces)));
+        let state = ConnectionState::new(Arc::new(mock_state(store, initial_status, interfaces)));
 
         (
             ReceiverTask {
-                status_rx,
                 state,
                 connection: MockCon::new(),
                 events: events_tx,
@@ -262,7 +252,7 @@ pub(crate) mod tests {
                 let device_status = device_status.clone();
                 move || {
                     assert_eq!(device_status.borrow().status(), DeviceStatus::Connected);
-                    state.set_connection(ConnStatus::Closed);
+                    state.try_set_connection(ConnStatus::Closed);
                     Ok(())
                 }
             });

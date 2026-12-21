@@ -442,8 +442,6 @@ where
             self.config.exponential_backoff_jitter,
         );
 
-        let (status_tx, status_rx) = tokio::sync::watch::channel(ConnStatus::default());
-
         let tls = match self.tls {
             Some(tls) => {
                 trace!("using configured tls");
@@ -462,7 +460,7 @@ where
             self.config,
             self.interfaces,
             volatile_store,
-            status_tx,
+            ConnStatus::default(),
             self.store,
             backoff,
             tls,
@@ -503,7 +501,6 @@ where
             events_tx,
             device_status_tx,
             client_rx,
-            status_rx,
         );
 
         connection.init_store(self.stored_retention).await?;

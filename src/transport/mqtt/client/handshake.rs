@@ -16,13 +16,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::HashSet;
 use std::num::NonZero;
 use std::ops::ControlFlow;
 
 use astarte_device_error::{Error, ResultExt, WrapError};
 use astarte_interfaces::schema::Ownership;
 use rumqttc::QoS;
+use rustc_hash::FxHashSet;
 use tracing::instrument;
 use tracing::{debug, error};
 
@@ -194,13 +194,13 @@ impl MqttClient {
         interfaces: &Interfaces,
         store: &S,
         limit: NonZero<usize>,
-    ) -> HashSet<String>
+    ) -> FxHashSet<String>
     where
         S: PropertyStore,
     {
         let mut last_updated_at = None;
 
-        let mut set_props = HashSet::new();
+        let mut set_props = FxHashSet::default();
 
         loop {
             let props = match store.device_props(limit, last_updated_at).await {

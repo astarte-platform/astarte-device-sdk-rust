@@ -304,7 +304,7 @@ impl Transport for MqttConnection {
                     self.handle_publish(ctx, publish).await?;
                 }
                 Packet::Disconnect => {
-                    if ctx.state.should_exit() {
+                    if ctx.state.should_exit().await {
                         debug!("server sent a disconnect packet");
                     } else {
                         error!("server sent a disconnect packet");
@@ -507,10 +507,9 @@ mod tests {
 
         mqtt_connection.encrypted.lock().await.init().unwrap();
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
         let state = ConnectionState::new(Arc::new(mock_state(
             MemoryStore::new(),
-            status_tx,
+            ConnStatus::Online,
             Interfaces::new(),
         )));
         let (events_tx, _events_rx) = async_channel::bounded(DEFAULT_CHANNEL_SIZE.get());

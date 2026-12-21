@@ -432,6 +432,28 @@ impl ReadConnection {
         Ok(v)
     }
 
+    pub(super) fn count_props_with_unset(
+        &self,
+        ownership: Ownership,
+        state: PropertyState,
+    ) -> Result<usize, Error<SqliteError>> {
+        let ownership_par = RecordOwnership::from(ownership);
+
+        let mut statement = self
+            .prepare_cached(include_query!(
+                "queries/properties/read/count_props_with_unset.sql"
+            ))
+            .wrap_err(SqliteError::Prepare)?;
+
+        let count = statement
+            .query_row((ownership_par, RecordPropertyState::from(state)), |row| {
+                row.get::<_, i64>(0)
+            })
+            .wrap_err(SqliteError::Query)?;
+
+        usize::try_from(count).wrap_err(SqliteError::Conversion)
+    }
+
     pub(super) fn interface_props(
         &self,
         interface: &str,

@@ -309,9 +309,7 @@ mod tests {
         let url = server.url().parse().unwrap();
         let (client_id, args) = mock_args(&url);
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
-
-        let mut state = mock_state(MockStore::new(), status_tx, Interfaces::new());
+        let mut state = mock_state(MockStore::new(), ConnStatus::Online, Interfaces::new());
         state.config.writable_dir = Some(dir.path().to_path_buf());
         let state = ConnectionState::new(Arc::new(state));
 
@@ -346,11 +344,9 @@ mod tests {
 
         let (client_id, args) = mock_args(&url);
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
-
         let state = ConnectionState::new(Arc::new(mock_state(
             MockStore::new(),
-            status_tx,
+            ConnStatus::Online,
             Interfaces::new(),
         )));
 
@@ -384,9 +380,7 @@ mod tests {
         let url = server.url().parse().unwrap();
         let (client_id, args) = mock_args(&url);
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
-
-        let mut state = mock_state(MockStore::new(), status_tx, Interfaces::new());
+        let mut state = mock_state(MockStore::new(), ConnStatus::Online, Interfaces::new());
         state.config.writable_dir = Some(dir.path().join("non existing"));
         let state = ConnectionState::new(Arc::new(state));
 

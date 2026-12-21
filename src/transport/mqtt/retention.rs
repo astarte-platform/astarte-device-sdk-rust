@@ -25,19 +25,19 @@
 //! When an interface major version is updated the retention cache must be invalidated. Since the
 //! payload will be publish on the new introspection.
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::task::Poll;
 
 use astarte_device_error::Error;
 use rumqttc::{AckOfPub, Token};
+use rustc_hash::FxHashMap;
 use tokio::task::JoinHandle;
 use tokio_util::either::Either;
 use tracing::{debug, error, info, instrument, trace};
 
 use crate::retention::{RetentionId, StoredRetention};
-use crate::state::{ConnStatus, ConnectionState};
+use crate::state::ConnectionState;
 use crate::store::StoreCapabilities;
 
 use super::error::MqttError;
@@ -48,9 +48,8 @@ pub(crate) type RetReceiver = tokio::sync::mpsc::Receiver<Item>;
 
 pub(crate) struct RetentionTask<S> {
     state: ConnectionState<S>,
-    packets: HashMap<RetentionId, Token<AckOfPub>>,
+    packets: FxHashMap<RetentionId, Token<AckOfPub>>,
     rx: RetReceiver,
-    status_rx: tokio::sync::watch::Receiver<ConnStatus>,
 }
 
 impl<S> RetentionTask<S> {
@@ -61,13 +60,10 @@ impl<S> RetentionTask<S> {
     where
         S: StoreCapabilities,
     {
-        let status_rx = state.subscribe_connection();
-
         let mut this = Self {
             state,
-            packets: HashMap::new(),
+            packets: FxHashMap::default(),
             rx,
-            status_rx,
         };
 
         tokio::spawn(async move { this.handle_events().await })
@@ -120,7 +116,7 @@ impl<S> RetentionTask<S> {
                 Some(Either::Right(id))
             }
             // Only on close, no disconnect
-            _ = self.status_rx.wait_for(|c| *c == ConnStatus::Closed) => {
+            _ = self.state.wait_for_closed() => {
                 debug!("connection closed");
 
                 None
@@ -166,7 +162,7 @@ impl<S> RetentionTask<S> {
     }
 }
 
-pub(crate) struct NextFuture<'a>(&'a mut HashMap<RetentionId, Token<AckOfPub>>);
+pub(crate) struct NextFuture<'a>(&'a mut FxHashMap<RetentionId, Token<AckOfPub>>);
 
 impl Future for NextFuture<'_> {
     type Output = RetentionId;
@@ -223,19 +219,17 @@ mod tests {
     #[tokio::test]
     async fn should_queue_and_get_next() {
         let (tx, rx) = tokio::sync::mpsc::channel(DEFAULT_CHANNEL_SIZE.get());
-        let (status_tx, status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
 
         let state = ConnectionState::new(Arc::new(mock_state(
             MockStore::new(),
-            status_tx,
+            ConnStatus::Online,
             Interfaces::new(),
         )));
 
         let mut retention = RetentionTask {
             state,
-            packets: HashMap::new(),
+            packets: FxHashMap::default(),
             rx,
-            status_rx,
         };
 
         let ctx = Context::new();
@@ -264,5 +258,32 @@ mod tests {
             retention.next_item().await,
             Some(Either::Right(RetentionId::Stored(id))) if id == i2
         ));
+    }
+
+    #[tokio::test]
+    async fn should_exit_on_close() {
+        let (_tx, rx) = tokio::sync::mpsc::channel(DEFAULT_CHANNEL_SIZE.get());
+
+        let state = ConnectionState::new(Arc::new(mock_state(
+            MockStore::new(),
+            ConnStatus::Online,
+            Interfaces::new(),
+        )));
+
+        let mut retention = RetentionTask {
+            state: state.clone(),
+            packets: FxHashMap::default(),
+            rx,
+        };
+
+        let mut fut = std::pin::pin!(retention.next_item());
+        tokio::select! {
+            biased;
+            _ = &mut fut => panic!("next_item should wait while Online"),
+            _ = tokio::task::yield_now() => {}
+        }
+
+        state.close_connection().await;
+        assert!(fut.await.is_none());
     }
 }

@@ -40,7 +40,6 @@ pub(crate) mod resend;
 
 pub(crate) struct SenderTask<C, S> {
     pub(crate) client_rx: tokio::sync::mpsc::Receiver<Validated>,
-    pub(crate) status_rx: tokio::sync::watch::Receiver<ConnStatus>,
     pub(crate) device_status: tokio::sync::watch::Sender<ConnectionEvent>,
     pub(crate) sender: C,
     pub(crate) state: ConnectionState<S>,
@@ -53,30 +52,22 @@ where
     #[instrument(skip_all)]
     async fn recv(&mut self) -> Option<Validated> {
         tokio::select! {
+            biased;
+            status = self.state.wait_for_status(|status| *status != ConnStatus::Online) => {
+                trace!(%status, "no longer connected");
+
+                None
+            }
             event = self.client_rx.recv() => {
                 event
-            }
-            res = self.status_rx.wait_for(|status| *status != ConnStatus::Online) => {
-                match res {
-                    Ok(status) => {
-                        trace!(status = %*status, "no longer connected");
-
-                        None
-                    },
-                    Err(error) => {
-                        trace!(%error, "channel closed");
-
-                        None
-                    },
-                }
             }
         }
     }
 
     async fn wait_for_connection(&mut self) -> Option<bool> {
-        let res = self
-            .status_rx
-            .wait_for(|status| {
+        let status = self
+            .state
+            .wait_for_status(|status| {
                 matches!(
                     status,
                     ConnStatus::Connected { .. } | ConnStatus::Disconnect | ConnStatus::Closed
@@ -84,11 +75,11 @@ where
             })
             .await;
 
-        match res.as_deref() {
-            Ok(ConnStatus::Connected { session_present }) => Some(*session_present),
-            Ok(ConnStatus::Disconnect | ConnStatus::Closed) | Err(_) => None,
-            // NOTE: matched in the wait_for
-            Ok(ConnStatus::Offline | ConnStatus::Online) => unreachable!(),
+        match status {
+            ConnStatus::Connected { session_present } => Some(session_present),
+            ConnStatus::Disconnect | ConnStatus::Closed => None,
+            // NOTE: matched in wait_for_status
+            ConnStatus::Offline | ConnStatus::Online => unreachable!(),
         }
     }
 
@@ -120,6 +111,19 @@ where
     where
         S: StoreCapabilities,
     {
+        let res = self.sender_inner().await;
+
+        self.state.close_connection().await;
+
+        info!("sender exiting");
+
+        res
+    }
+
+    async fn sender_inner(&mut self) -> Result<(), AstarteError>
+    where
+        S: StoreCapabilities,
+    {
         // Wait for the connection to establish
         'outer: while let Some(session_present) = self.wait_for_connection().await {
             debug!("sender connected, starting handshake");
@@ -145,10 +149,7 @@ where
                 }
             }
 
-            let mut backoff = RetryFuture {
-                rx: &mut self.status_rx,
-                state: &self.state,
-            };
+            let backoff = RetryFuture { state: &self.state };
 
             // Perform connection handshake, lock the interfaces for the whole handshake
             {
@@ -188,10 +189,7 @@ where
         }
 
         let timeout = self.state.config().send_timeout;
-        let mut retry = RetryFuture {
-            rx: &mut self.status_rx,
-            state: &self.state,
-        };
+        let retry = RetryFuture { state: &self.state };
 
         let res = retry
             .or_closed(tokio::time::timeout(timeout, self.sender.disconnect()))
@@ -210,10 +208,6 @@ where
                 trace!("closed")
             }
         }
-
-        self.state.close_connection();
-
-        info!("sender exiting");
 
         Ok(())
     }
@@ -397,20 +391,17 @@ pub(crate) mod tests {
         SenderTask<MockSender, S>,
         tokio::sync::mpsc::Sender<Validated>,
     ) {
-        let (status_tx, status_rx) = tokio::sync::watch::channel(initial_status);
         let (client_tx, client_rx) = tokio::sync::mpsc::channel(DEFAULT_CHANNEL_SIZE.get());
         let (device_status, _device_status_rx) =
             tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Unknown));
 
         let interfaces =
             Interfaces::from_iter(interfaces.iter().map(|i| Interface::from_str(i).unwrap()));
-        let state =
-            ConnectionState::new(Arc::new(mock_state(store, status_tx.clone(), interfaces)));
+        let state = ConnectionState::new(Arc::new(mock_state(store, initial_status, interfaces)));
 
         (
             SenderTask {
                 client_rx,
-                status_rx,
                 device_status,
                 sender: MockSender::new(),
                 state,
@@ -760,5 +751,52 @@ pub(crate) mod tests {
 
         task.handle_received(Validated::RemoveInterfaceMany(removed))
             .await;
+    }
+
+    #[tokio::test]
+    async fn recv_returns_none_when_not_online_even_with_queued_message() {
+        let (mut task, tx) = mock_sender_task(MemoryStore::new(), &[], ConnStatus::Offline);
+
+        let data = ValidatedIndividual {
+            interface: E2E_DEVICE_DATASTREAM_NAME.to_string(),
+            path: "/double_endpoint".to_string(),
+            version_major: 0,
+            reliability: Reliability::Unreliable,
+            retention: Retention::Discard,
+            timestamp: None,
+            data: AstarteData::try_from(1.0).unwrap(),
+            #[cfg(feature = "encrypted-endpoints")]
+            encrypted: false,
+        };
+        tx.send(Validated::Individual {
+            retention: None,
+            data,
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(task.recv().await, None);
+    }
+
+    #[tokio::test]
+    async fn wait_for_connection_handles_connected_and_disconnect() {
+        let (mut task, _tx) = mock_sender_task(MemoryStore::new(), &[], ConnStatus::Offline);
+
+        let state = task.state.clone();
+        let updater = tokio::spawn(async move {
+            tokio::task::yield_now().await;
+            state
+                .set_connection(ConnStatus::Connected {
+                    session_present: true,
+                })
+                .await;
+        });
+
+        let session_present = task.wait_for_connection().await;
+        assert_eq!(session_present, Some(true));
+        updater.await.unwrap();
+
+        task.state.set_connection(ConnStatus::Disconnect).await;
+        assert_eq!(task.wait_for_connection().await, None);
     }
 }

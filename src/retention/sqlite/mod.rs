@@ -274,6 +274,7 @@ impl StoredRetention for SqliteStore {
     async fn unsent_publishes(
         &self,
         limit: usize,
+        last_id: Option<Id>,
         buf: &mut Vec<(Id, PublishInfo<'static>)>,
     ) -> Result<usize, Error<RetentionError>> {
         let now = TimestampSecs::now();
@@ -289,7 +290,7 @@ impl StoredRetention for SqliteStore {
         let (buf_ret, count) = self
             .pool
             .acquire_reader(move |reader| -> Result<_, Error<SqliteError>> {
-                let count = reader.unsent_publishes(&mut buf_take, &now, limit)?;
+                let count = reader.unsent_publishes(&mut buf_take, &now, limit, last_id)?;
 
                 Ok((buf_take, count))
             })
@@ -299,6 +300,15 @@ impl StoredRetention for SqliteStore {
         *buf = buf_ret;
 
         Ok(count)
+    }
+
+    async fn count_unsent_publishes(&self) -> Result<usize, Error<RetentionError>> {
+        let now = TimestampSecs::now();
+
+        self.pool
+            .acquire_reader(move |reader| reader.count_unsent(&now))
+            .await
+            .wrap_err_msg(RetentionError::Unsent, "while counting unsent publishes")
     }
 
     async fn reset_all_publishes(&self) -> Result<(), Error<RetentionError>> {
@@ -758,5 +768,54 @@ mod tests {
 
         let res = fetch_publish(&store, &id).await.unwrap();
         assert!(!res.sent);
+    }
+
+    #[tokio::test]
+    async fn should_count_unsent_publishes() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let store = SqliteStore::options()
+            .with_writable_dir(dir.path())
+            .await
+            .unwrap();
+
+        assert_eq!(store.count_unsent_publishes().await.unwrap(), 0);
+
+        let ctx = Context::new();
+        let id1 = ctx.next();
+        let id2 = ctx.next();
+        let mut expired_id = ctx.next();
+        expired_id.timestamp = TimestampMillis(expired_id.timestamp.0.saturating_sub(5_000));
+
+        store
+            .store_publish(&id1, publish_with_expiry("/bar1", None))
+            .await
+            .unwrap();
+        store
+            .store_publish(&id2, publish_with_expiry("/bar2", None))
+            .await
+            .unwrap();
+        store
+            .store_publish(
+                &expired_id,
+                publish_with_expiry("/expired", Some(Duration::ZERO)),
+            )
+            .await
+            .unwrap();
+
+        // Expired publish must not be counted.
+        assert_eq!(store.count_unsent_publishes().await.unwrap(), 2);
+
+        // Marking sent excludes from unsent count.
+        store.update_sent_flag(&id1, true).await.unwrap();
+        assert_eq!(store.count_unsent_publishes().await.unwrap(), 1);
+
+        // Marking received deletes and excludes from count.
+        store.mark_received(&id2).await.unwrap();
+        assert_eq!(store.count_unsent_publishes().await.unwrap(), 0);
+
+        // Resetting all publishes makes id1 unsent again.
+        store.reset_all_publishes().await.unwrap();
+        assert_eq!(store.count_unsent_publishes().await.unwrap(), 1);
     }
 }

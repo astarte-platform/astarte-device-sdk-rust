@@ -32,7 +32,7 @@ use crate::error::{AstarteError, ErrorKind};
 use crate::event::{DeviceEvent, DeviceStatus};
 use crate::retention::{StoredRetention, StoredRetentionExt};
 use crate::retry::{RetryAction, RetryFuture};
-use crate::state::{ConnStatus, ConnectionState};
+use crate::state::ConnectionState;
 use crate::store::StoreCapabilities;
 use crate::transport::Introspection;
 use crate::transport::Sender;
@@ -96,7 +96,6 @@ pub struct DeviceConnection<C, S> {
     events: async_channel::Sender<DeviceEvent>,
     device_status: tokio::sync::watch::Sender<ConnectionEvent>,
     client_rx: tokio::sync::mpsc::Receiver<Validated>,
-    status_rx: tokio::sync::watch::Receiver<ConnStatus>,
 }
 
 impl<C, S> DeviceConnection<C, S> {
@@ -106,7 +105,6 @@ impl<C, S> DeviceConnection<C, S> {
         events: async_channel::Sender<DeviceEvent>,
         device_status: tokio::sync::watch::Sender<ConnectionEvent>,
         client_rx: tokio::sync::mpsc::Receiver<Validated>,
-        status_rx: tokio::sync::watch::Receiver<ConnStatus>,
     ) -> Self {
         Self {
             events,
@@ -114,7 +112,6 @@ impl<C, S> DeviceConnection<C, S> {
             state,
             connection,
             client_rx,
-            status_rx,
         }
     }
 
@@ -176,10 +173,7 @@ where
     async fn handle_events(mut self) -> Result<(), AstarteError> {
         trace!("starting connection");
 
-        let mut backoff = RetryFuture {
-            rx: &mut self.status_rx,
-            state: &self.state,
-        };
+        let backoff = RetryFuture { state: &self.state };
 
         // register the device
         let mut action = RegisterAction {
@@ -200,7 +194,6 @@ where
         let mut receiver = ReceiverTask {
             connection,
             state: self.state.clone(),
-            status_rx: self.status_rx.clone(),
             events: self.events,
             device_status: self.device_status.clone(),
             first: true,
@@ -208,7 +201,6 @@ where
 
         let mut sender = SenderTask {
             client_rx: self.client_rx,
-            status_rx: self.status_rx,
             device_status: self.device_status,
             sender,
             state: self.state,
@@ -312,6 +304,7 @@ mod tests {
     use crate::event::DeviceStatus;
     use crate::interfaces::Interfaces;
     use crate::retention::StoredInterface;
+    use crate::state::ConnStatus;
     use crate::state::tests::mock_state;
     use crate::store::StoreCapabilities;
     use crate::store::mock::MockStore;
@@ -363,10 +356,9 @@ mod tests {
         let connection = MockCon::new();
         let (events_tx, events_rx) = async_channel::bounded(DEFAULT_CHANNEL_SIZE.get());
         let (client_tx, client_rx) = tokio::sync::mpsc::channel(DEFAULT_CHANNEL_SIZE.get());
-        let (status_tx, status_rx) = tokio::sync::watch::channel(initial_status);
         let (device_status_tx, device_status_rx) =
             tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Unknown));
-        let state = mock_state(store, status_tx, interfaces);
+        let state = mock_state(store, initial_status, interfaces);
 
         let connection = DeviceConnection::new(
             connection,
@@ -374,7 +366,6 @@ mod tests {
             events_tx,
             device_status_tx,
             client_rx,
-            status_rx,
         );
 
         TestConnection {

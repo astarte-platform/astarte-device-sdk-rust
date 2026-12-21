@@ -286,6 +286,7 @@ impl ReadConnection {
         buf: &mut Vec<(Id, PublishInfo<'static>)>,
         now: &TimestampSecs,
         limit: usize,
+        last_id: Option<Id>,
     ) -> Result<usize, Error<SqliteError>> {
         let mut statement = self
             .prepare_cached(include_query!(
@@ -296,11 +297,15 @@ impl ReadConnection {
         let now = now.to_bytes();
         let now = now.as_slice();
 
+        let last_ts = last_id.map(|id| id.timestamp.to_bytes());
+        let last_ts = last_ts.as_ref().map(|b| b.as_slice());
+        let last_counter = last_id.map(|id| id.counter);
+
         // Cap to max
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
 
         let (count, _) = statement
-            .query_map((now, limit), |row| {
+            .query_map((now, last_ts, last_counter, limit), |row| {
                 let id = Id {
                     timestamp: row.get(0)?,
                     counter: row.get(1)?,
@@ -329,6 +334,21 @@ impl ReadConnection {
             })?;
 
         Ok(count)
+    }
+
+    pub(super) fn count_unsent(&self, now: &TimestampSecs) -> Result<usize, Error<SqliteError>> {
+        let mut statement = self
+            .prepare_cached(include_query!("queries/retention/read/count_unsent.sql"))
+            .wrap_err(SqliteError::Prepare)?;
+
+        let now = now.to_bytes();
+        let now = now.as_slice();
+
+        let count = statement
+            .query_row([now], |row| row.get::<_, i64>(0))
+            .wrap_err(SqliteError::Query)?;
+
+        usize::try_from(count).wrap_err(SqliteError::Conversion)
     }
 }
 
@@ -934,7 +954,7 @@ pub(crate) mod tests {
             .collect::<Vec<_>>();
 
         let mut res = Vec::new();
-        let count = store.unsent_publishes(100, &mut res).await.unwrap();
+        let count = store.unsent_publishes(100, None, &mut res).await.unwrap();
 
         assert_eq!(count, 3);
 
@@ -1068,7 +1088,7 @@ pub(crate) mod tests {
             .collect::<Vec<_>>();
 
         let mut res = Vec::new();
-        let count = store.unsent_publishes(100, &mut res).await.unwrap();
+        let count = store.unsent_publishes(100, None, &mut res).await.unwrap();
 
         assert_eq!(count, 1);
 
@@ -1164,11 +1184,115 @@ pub(crate) mod tests {
             .collect::<Vec<_>>();
 
         let mut res = Vec::new();
-        let count = store.unsent_publishes(100, &mut res).await.unwrap();
+        let count = store.unsent_publishes(100, None, &mut res).await.unwrap();
 
         assert_eq!(count, 1);
 
         assert_eq!(res, expected);
+    }
+
+    #[tokio::test]
+    async fn should_paginate_unsent_publishes() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let store = SqliteStore::options()
+            .with_writable_dir(dir.path())
+            .await
+            .unwrap();
+
+        let interface = "com.Foo";
+        let path = "/bar";
+
+        let mapping = RetentionMapping {
+            interface: interface.into(),
+            path: path.into(),
+            version_major: 1,
+            reliability: Reliability::Guaranteed.into(),
+            expiry: None,
+        };
+
+        store_mapping(&store, &mapping).await;
+
+        let make_publish = |millis: u128, counter: u32, sent: bool| RetentionPublish {
+            id: Id {
+                timestamp: TimestampMillis(millis),
+                counter,
+            },
+            interface: interface.into(),
+            path: path.into(),
+            expiry_time: None,
+            sent,
+            payload: [].as_slice().into(),
+        };
+
+        let p1 = make_publish(10, 0, false);
+        let p2 = make_publish(10, 1, false);
+        let p_sent = make_publish(10, 2, true);
+        let p3 = make_publish(11, 0, false);
+        let p4 = make_publish(12, 0, false);
+
+        for publish in [&p1, &p2, &p_sent, &p3, &p4] {
+            store_publish(&store, publish).await;
+        }
+
+        let to_expected = |p: &RetentionPublish<'static>| {
+            (
+                p.id,
+                PublishInfo {
+                    interface: p.interface.clone(),
+                    path: p.path.clone(),
+                    reliability: mapping.reliability.into(),
+                    version_major: mapping.version_major,
+                    value: p.payload.clone(),
+                    sent: p.sent,
+                    expiry: mapping.expiry,
+                },
+            )
+        };
+        let expected = vec![
+            to_expected(&p1),
+            to_expected(&p2),
+            to_expected(&p3),
+            to_expected(&p4),
+        ];
+
+        for limit in [1, 2] {
+            let mut collected = Vec::new();
+            let mut last_id = None;
+            let mut buf = Vec::new();
+
+            loop {
+                buf.clear();
+                let count = store
+                    .unsent_publishes(limit, last_id, &mut buf)
+                    .await
+                    .unwrap();
+                if count == 0 {
+                    break;
+                }
+                last_id = buf.last().map(|(id, _)| *id);
+                collected.append(&mut buf);
+            }
+
+            assert_eq!(collected, expected);
+        }
+
+        // last_id at the last unsent publish returns 0
+        let mut buf = Vec::new();
+        let count = store
+            .unsent_publishes(10, Some(p4.id), &mut buf)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+        assert!(buf.is_empty());
+
+        // last_id pointing at a sent publish returns only strictly later unsent publishes
+        let count = store
+            .unsent_publishes(10, Some(p_sent.id), &mut buf)
+            .await
+            .unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(buf, vec![to_expected(&p3), to_expected(&p4)]);
     }
 
     #[tokio::test]

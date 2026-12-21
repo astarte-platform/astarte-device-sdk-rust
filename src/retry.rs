@@ -25,7 +25,7 @@ use rand::{RngExt, rngs::SmallRng};
 use tracing::trace;
 
 use crate::builder::{DEFAULT_BACKOFF_MAXIMUM_DELAY, DEFAULT_BACKOFF_RESET_INTERVAL};
-use crate::state::{ConnStatus, SharedStateExt};
+use crate::state::SharedStateExt;
 
 /// Iterator that yields a delay that will increase exponentially till the max,
 #[derive(Debug, Clone, Copy)]
@@ -157,18 +157,18 @@ impl Iterator for RandomExponentialIter {
 /// Retry an async function.
 #[derive(Debug)]
 pub(crate) struct RetryFuture<'a, T> {
-    pub(crate) rx: &'a mut tokio::sync::watch::Receiver<ConnStatus>,
     pub(crate) state: &'a T,
 }
 
 impl<'a, T> RetryFuture<'a, T> {
-    pub(crate) async fn or_closed<F>(&mut self, f: F) -> Option<F::Output>
+    pub(crate) async fn or_closed<F>(&self, f: F) -> Option<F::Output>
     where
         F: Future,
         F::Output: Send + 'static,
+        T: SharedStateExt,
     {
         tokio::select! {
-            _ = self.rx.wait_for(|s| matches!(*s, ConnStatus::Closed)) => {
+            _ = self.state.wait_for_closed() => {
                 None
             },
             out = f => {
@@ -177,13 +177,14 @@ impl<'a, T> RetryFuture<'a, T> {
         }
     }
 
-    pub(crate) async fn cancellable<F>(&mut self, f: F) -> Option<F::Output>
+    pub(crate) async fn cancellable<F>(&self, f: F) -> Option<F::Output>
     where
         F: Future,
         F::Output: Send + 'static,
+        T: SharedStateExt,
     {
         tokio::select! {
-            _ = self.rx.wait_for(|s| matches!(*s, ConnStatus::Disconnect | ConnStatus::Closed)) => {
+            _ = self.state.wait_for_disconnect() => {
                 None
             },
             out = f => {
@@ -193,7 +194,7 @@ impl<'a, T> RetryFuture<'a, T> {
     }
 
     /// Retries the call with a backoff or till the device is disconnected.
-    pub(crate) async fn call<F, O, E>(&mut self, f: F) -> Result<Option<ControlFlow<O>>, E>
+    pub(crate) async fn call<F, O, E>(&self, f: F) -> Result<Option<ControlFlow<O>>, E>
     where
         F: Future<Output = Result<ControlFlow<O>, E>> + Send,
         T: SharedStateExt,
@@ -225,7 +226,7 @@ impl<'a, T> RetryFuture<'a, T> {
     }
 
     /// Waits for the backoff
-    pub(crate) async fn backoff(&mut self) -> Option<()>
+    pub(crate) async fn backoff(&self) -> Option<()>
     where
         T: SharedStateExt,
     {
@@ -238,7 +239,7 @@ impl<'a, T> RetryFuture<'a, T> {
 
     /// Retries the action
     pub(crate) fn retry<R>(
-        &mut self,
+        &self,
         action: &mut R,
     ) -> impl Future<Output = Result<Option<R::Out>, R::Err>> + Send
     where
@@ -250,7 +251,7 @@ impl<'a, T> RetryFuture<'a, T> {
         self.retry_inner(action)
     }
 
-    async fn retry_inner<R>(&mut self, action: &mut R) -> Result<Option<R::Out>, R::Err>
+    async fn retry_inner<R>(&self, action: &mut R) -> Result<Option<R::Out>, R::Err>
     where
         R: RetryAction,
         T: SharedStateExt + Sync,
@@ -277,15 +278,20 @@ pub(crate) trait RetryAction: Send {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::Duration;
 
     use pretty_assertions::assert_eq;
     use rand::{SeedableRng, rngs::SmallRng};
     use tracing::debug;
 
+    use crate::interfaces::Interfaces;
     use crate::retry::RandomExponentialIter;
+    use crate::state::ConnStatus;
+    use crate::state::tests::mock_state;
+    use crate::store::memory::MemoryStore;
 
-    use super::ExponentialIter;
+    use super::{ExponentialIter, RetryFuture};
 
     const EXPONENTIAL_EXPECTED: [u64; 13] = [0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 256, 256, 256];
 
@@ -345,5 +351,58 @@ mod tests {
         for i in random_exponential_iter.take(256) {
             debug!("{i:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn retry_future_or_closed_ignores_disconnect_and_cancels_on_closed() {
+        let shared = Arc::new(mock_state(
+            MemoryStore::new(),
+            ConnStatus::Online,
+            Interfaces::new(),
+        ));
+        let (client, conn) = shared.split();
+
+        let retry = RetryFuture { state: &conn };
+        let mut fut = std::pin::pin!(retry.or_closed(std::future::pending::<()>()));
+
+        tokio::select! {
+            biased;
+            _ = &mut fut => panic!("or_closed should be pending while Online"),
+            _ = tokio::task::yield_now() => {}
+        }
+
+        // Disconnect must not cancel or_closed.
+        client.disconnect().await;
+        tokio::select! {
+            biased;
+            _ = &mut fut => panic!("or_closed should ignore Disconnect"),
+            _ = tokio::task::yield_now() => {}
+        }
+
+        // Closed cancels or_closed.
+        conn.close_connection().await;
+        assert_eq!(fut.await, None);
+    }
+
+    #[tokio::test]
+    async fn retry_future_cancellable_cancels_on_disconnect() {
+        let shared = Arc::new(mock_state(
+            MemoryStore::new(),
+            ConnStatus::Online,
+            Interfaces::new(),
+        ));
+        let (client, conn) = shared.split();
+
+        let retry = RetryFuture { state: &conn };
+        let mut fut = std::pin::pin!(retry.cancellable(std::future::pending::<()>()));
+
+        tokio::select! {
+            biased;
+            _ = &mut fut => panic!("cancellable should be pending while Online"),
+            _ = tokio::task::yield_now() => {}
+        }
+
+        client.disconnect().await;
+        assert_eq!(fut.await, None);
     }
 }

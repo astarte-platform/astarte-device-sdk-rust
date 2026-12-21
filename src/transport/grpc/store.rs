@@ -297,6 +297,13 @@ where
             .await
     }
 
+    async fn count_device_props_with_unset(
+        &self,
+        state: PropertyState,
+    ) -> Result<usize, Error<StoreError>> {
+        self.inner.count_device_props_with_unset(state).await
+    }
+
     async fn reset_session(&self) -> Result<(), Error<StoreError>> {
         self.inner.reset_session().await
     }
