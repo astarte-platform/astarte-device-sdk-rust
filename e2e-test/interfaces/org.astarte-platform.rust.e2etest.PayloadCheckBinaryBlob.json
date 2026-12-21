@@ -1,0 +1,18 @@
+{
+  "interface_name": "org.astarte-platform.rust.e2etest.PayloadCheckBinaryBlob",
+  "version_major": 0,
+  "version_minor": 1,
+  "type": "datastream",
+  "ownership": "device",
+  "description": "Test the payload size of an individual datastream.",
+  "doc": "Test interface used to test the maximum size of the values.",
+  "mappings": [
+    {
+      "endpoint": "/binaryblob_endpoint",
+      "type": "binaryblob",
+      "explicit_timestamp": true,
+      "retention": "stored",
+      "reliability": "guaranteed"
+    }
+  ]
+}

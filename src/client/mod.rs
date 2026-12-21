@@ -390,6 +390,11 @@ where
         S: StoreCapabilities,
         T: ClientPacket,
     {
+        // Check the payload size, with retention stored it's already done when storing the packet
+        if !data.get_retention().is_stored() || self.state.store().get_retention().is_none() {
+            data.serialize(&self.encoder)?;
+        }
+
         match self.state.connection() {
             ConnStatus::Online => {
                 trace!("publish while connection is connected");
@@ -777,7 +782,19 @@ pub(crate) mod tests {
         interfaces: &[&str],
         initial_status: ConnStatus,
     ) -> TestClient<MemoryStore> {
-        mock_client_with_store(interfaces, initial_status, MemoryStore::new())
+        let mut client = mock_client_with_store(interfaces, initial_status, MemoryStore::new());
+
+        // Without retention the packets are only serialized to check the size
+        client
+            .encoder
+            .expect_serialize_individual()
+            .returning(|_| Ok(Vec::new()));
+        client
+            .encoder
+            .expect_serialize_object()
+            .returning(|_| Ok(Vec::new()));
+
+        client
     }
 
     pub(crate) fn mock_client_with_store<S>(

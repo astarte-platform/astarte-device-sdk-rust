@@ -1,0 +1,16 @@
+{
+  "interface_name": "org.astarte-platform.rust.e2etest.PayloadCheckProperty",
+  "version_major": 0,
+  "version_minor": 1,
+  "type": "properties",
+  "ownership": "device",
+  "description": "Test the payload size of a property.",
+  "doc": "Test interface used to test the maximum size of the values.",
+  "mappings": [
+    {
+      "endpoint": "/%{sensor_id}/binaryblob_endpoint",
+      "type": "binaryblob",
+      "allow_unset": true
+    }
+  ]
+}

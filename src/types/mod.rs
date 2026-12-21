@@ -21,6 +21,7 @@
 
 use std::borrow::Borrow;
 use std::fmt::Display;
+use std::num::NonZero;
 use std::ops::Deref;
 
 use astarte_device_error::Error;
@@ -28,6 +29,8 @@ use astarte_interfaces::schema::MappingType;
 use bson::Bson;
 use jiff::Timestamp;
 use serde::Serialize;
+
+use crate::utils::Size;
 
 use self::de::{ArrayType, bson_array};
 
@@ -41,6 +44,40 @@ macro_rules! check_astype_match {
             _ => false,
         }
     };
+    // Exhaustive, calls the check for each variant
+    ( $self:ident, {$( $check:ident => [$( $variant:tt ),*] ,)*}) => {
+        match $self {
+            $($(AstarteData::$variant(value) => $check(value),)*)*
+        }
+    };
+}
+
+/// Maximum size of a string or binary blob accepted by Astarte.
+const MAX_VALUE_SIZE: Size = Size::KiB(NonZero::new(64).unwrap());
+/// Maximum number of items in an array accepted by Astarte.
+const MAX_ARRAY_ITEMS: u64 = 1024;
+
+/// Size and maximum of a value over the limit.
+type Exceeded = Option<(usize, u64)>;
+
+fn over(size: usize, max: u64) -> Exceeded {
+    (u64::try_from(size).unwrap_or(u64::MAX) > max).then_some((size, max))
+}
+
+fn fixed<T>(_: &T) -> Exceeded {
+    None
+}
+
+fn bytes(value: &impl AsRef<[u8]>) -> Exceeded {
+    over(value.as_ref().len(), MAX_VALUE_SIZE.to_bytes().get())
+}
+
+fn items<T>(values: &[T]) -> Exceeded {
+    over(values.len(), MAX_ARRAY_ITEMS)
+}
+
+fn items_bytes<T: AsRef<[u8]>>(values: &[T]) -> Exceeded {
+    items(values).or_else(|| values.iter().find_map(bytes))
 }
 
 // we implement From<T> and PartialEq<T> from all the base types to AstarteData, using this macro
@@ -221,6 +258,16 @@ impl AstarteData {
             StringArray,
             BinaryBlobArray,
             DateTimeArray,
+        })
+    }
+
+    /// Returns the size and the maximum if the value is over the limits accepted by Astarte.
+    pub(crate) fn exceeded_size(&self) -> Exceeded {
+        check_astype_match!(self, {
+            fixed => [Double, Integer, Boolean, LongInteger, DateTime],
+            bytes => [String, BinaryBlob],
+            items => [DoubleArray, IntegerArray, BooleanArray, LongIntegerArray, DateTimeArray],
+            items_bytes => [StringArray, BinaryBlobArray],
         })
     }
 
@@ -786,5 +833,20 @@ pub(crate) mod test {
         with_insta!({
             assert_snapshot!(err);
         });
+    }
+
+    #[test]
+    fn should_check_exceeded_size() {
+        let blob = |size| AstarteData::BinaryBlob(vec![0; size]);
+        let array = |len| AstarteData::IntegerArray(vec![0; len]);
+        let blobs = |len, size| AstarteData::BinaryBlobArray(vec![vec![0; size]; len]);
+
+        assert_eq!(AstarteData::Integer(1).exceeded_size(), None);
+        assert_eq!(blob(65_536).exceeded_size(), None);
+        assert_eq!(blob(65_537).exceeded_size(), Some((65_537, 65_536)));
+        assert_eq!(array(1024).exceeded_size(), None);
+        assert_eq!(array(1025).exceeded_size(), Some((1025, 1024)));
+        assert_eq!(blobs(1025, 0).exceeded_size(), Some((1025, 1024)));
+        assert_eq!(blobs(1, 65_537).exceeded_size(), Some((65_537, 65_536)));
     }
 }

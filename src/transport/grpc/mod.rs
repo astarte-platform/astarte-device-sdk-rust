@@ -53,6 +53,7 @@ use self::store::GrpcStore;
 
 use super::{
     Decode, Encode, Introspection, RemovedInterface, Sender, Transport, ValidatedProperty,
+    check_payload_size,
 };
 use crate::aggregate::AstarteObject;
 use crate::builder::{BuildConfig, ConnectionConfig};
@@ -64,6 +65,7 @@ use crate::retention::{PublishInfo, RetentionId, StoredRetention};
 use crate::state::{ConnectionState, SharedState};
 use crate::store::{PropertyState, StoreCapabilities};
 use crate::types::AstarteData;
+use crate::utils::Size;
 use crate::validate::individual::ValidatedIndividual;
 use crate::validate::object::ValidatedObject;
 use crate::validate::properties::ValidatedUnset;
@@ -741,19 +743,39 @@ impl Decode for GrpcDecoder {
 
 /// Encoder for gRPC messages.
 #[derive(Debug, Clone, Copy)]
-pub struct GrpcEncoder {}
+pub struct GrpcEncoder {
+    pub(crate) max_payload_size: Size,
+}
 
 impl Encode for GrpcEncoder {
     fn serialize_individual(&self, data: &ValidatedIndividual) -> Result<Vec<u8>, AstarteError> {
-        let data = AstarteMessage::from(data.clone());
+        let msg = AstarteMessage::from(data.clone());
 
-        Ok(data.encode_to_vec())
+        check_payload_size(
+            "while checking individual payload size",
+            &msg.interface_name,
+            &msg.path,
+            [&data.data],
+            msg.encoded_len(),
+            self.max_payload_size,
+        )?;
+
+        Ok(msg.encode_to_vec())
     }
 
     fn serialize_object(&self, data: &ValidatedObject) -> Result<Vec<u8>, AstarteError> {
-        let data = AstarteMessage::from(data.clone());
+        let msg = AstarteMessage::from(data.clone());
 
-        Ok(data.encode_to_vec())
+        check_payload_size(
+            "while checking object payload size",
+            &msg.interface_name,
+            &msg.path,
+            data.data.iter().map(|(_, v)| v),
+            msg.encoded_len(),
+            self.max_payload_size,
+        )?;
+
+        Ok(msg.encode_to_vec())
     }
 }
 
@@ -800,6 +822,8 @@ impl ConnectionConfig for Grpc {
     where
         S: StoreCapabilities,
     {
+        let max_payload_size = state.config().max_payload_size;
+
         let channel = self.endpoint.connect_lazy();
         let interceptor = NodeIdInterceptor::new(self.uuid);
         let client = MessageHubClient::with_interceptor(channel, interceptor);
@@ -821,7 +845,7 @@ impl ConnectionConfig for Grpc {
 
         Ok(BuildConfig {
             state: new_state,
-            encoder: GrpcEncoder {},
+            encoder: GrpcEncoder { max_payload_size },
         })
     }
 
@@ -842,6 +866,15 @@ impl ConnectionConfig for Grpc {
         let channel = self.endpoint.connect_lazy();
         let interceptor = NodeIdInterceptor::new(self.uuid);
         let client = MessageHubClient::with_interceptor(channel, interceptor);
+
+        #[cfg(not(test))]
+        let client = client.max_encoding_message_size(
+            _state
+                .config()
+                .max_payload_size
+                .to_bytes_usize()
+                .saturating_add(1024 * 1024),
+        );
 
         let sender = GrpcClient::new(client.clone());
         let connection = GrpcConnection::new_disconnected(self.uuid, client);
