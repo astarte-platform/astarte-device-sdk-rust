@@ -38,6 +38,8 @@ export E2E_INTERFACE_DIR=${E2E_INTERFACE_DIR:-e2e-test/interfaces}
 # Check if Astarte is healthy
 cargo run --locked -p e2e-test -- healthy --wait
 
+echo "Interfaces path: $(realpath "$E2E_INTERFACE_DIR")"
+
 # Install interfaces
 # NOTE: astartectl doesn't support encrypted endpoints
 # astartectl realm-management interfaces sync --non-interactive "$E2E_INTERFACE_DIR"/*.json
