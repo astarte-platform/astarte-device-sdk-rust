@@ -105,15 +105,15 @@ mock! {
 
         async fn disconnect(&self) -> Result<(), AstarteError>;
 
-        fn is_registered(&mut self) -> bool;
+        fn is_registered(&self) -> bool;
 
-        fn is_connected(&mut self) -> bool;
+        fn is_connected(&self) -> bool;
 
-        fn is_online(&mut self) -> bool;
+        fn is_online(&self) -> bool;
 
-        fn get_status(&mut self) -> ConnectionEvent;
+        fn get_status(&self) -> ConnectionEvent;
 
-        async fn wait_for_status<F>(&mut self, f: F ) -> Result<(), AstarteError>
+        async fn wait_for_status<F>(&self, f: F) -> Result<(), AstarteError>
         where
             F: FnMut(&ConnectionEvent) -> bool + Send + Sync + 'static;
 

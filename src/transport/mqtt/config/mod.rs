@@ -598,8 +598,8 @@ mod tests {
             .await
             .unwrap();
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Offline);
-        let mut shared_state = mock_state(MemoryStore::new(), status_tx, Interfaces::new());
+        let mut shared_state =
+            mock_state(MemoryStore::new(), ConnStatus::Offline, Interfaces::new());
         shared_state.config.writable_dir = Some(temp_dir.path().to_path_buf());
         let ctx = ConnectionState::new(Arc::new(shared_state));
 

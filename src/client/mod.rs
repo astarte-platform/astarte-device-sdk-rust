@@ -33,7 +33,7 @@ use crate::event::{ConnectionEvent, DeviceEvent, Event};
 use crate::logging::security::{SecurityEvent, notify_security_event};
 use crate::retention::memory::{ItemValue, VolatileItemError};
 use crate::retention::{Id, RetentionId, StoredRetention};
-use crate::state::{ClientState, ConnStatus};
+use crate::state::{ClientState, ClientStatus};
 use crate::store::StoreCapabilities;
 use crate::transport::Encode;
 use crate::types::AstarteData;
@@ -307,21 +307,21 @@ pub trait Client: Clone + Send + Sync + 'static {
     fn disconnect(&self) -> impl Future<Output = Result<(), AstarteError>> + Send;
 
     /// Check if the device is already registered on Astarte.
-    fn is_registered(&mut self) -> bool;
+    fn is_registered(&self) -> bool;
 
     /// Check if the device is connected to Astarte.
-    fn is_connected(&mut self) -> bool;
+    fn is_connected(&self) -> bool;
 
     /// Check if the device is online with Astarte.
-    fn is_online(&mut self) -> bool;
+    fn is_online(&self) -> bool;
 
     /// Get the connection status of the device with Astarte.
-    fn get_status(&mut self) -> ConnectionEvent;
+    fn get_status(&self) -> ConnectionEvent;
 
     /// Waits for a particular device status.
     ///
     /// It will error if the device disconnect method is called.
-    fn wait_for_status<F>(&mut self, f: F) -> impl Future<Output = Result<(), AstarteError>> + Send
+    fn wait_for_status<F>(&self, f: F) -> impl Future<Output = Result<(), AstarteError>> + Send
     where
         F: FnMut(&ConnectionEvent) -> bool + Send + Sync + 'static;
 }
@@ -390,26 +390,30 @@ where
         S: StoreCapabilities,
         T: ClientPacket,
     {
-        match self.state.connection() {
-            ConnStatus::Online => {
-                trace!("publish while connection is connected");
-            }
-            ConnStatus::Offline | ConnStatus::Connected { .. } => {
-                trace!("publish while connection is offline");
+        {
+            let status = self.state.client_status().await;
 
-                return self.offline_send(data).await;
-            }
-            ConnStatus::Disconnect | ConnStatus::Closed => {
-                trace!("publish while connection is closed");
-
-                if let Err(error) = self.offline_send(data).await {
-                    error!(%error, "couldn't store the send");
+            match status.status() {
+                ClientStatus::Online => {
+                    trace!("publish while connection is connected");
                 }
+                ClientStatus::Offline => {
+                    trace!("publish while connection is offline");
 
-                return Err(AstarteError::with(
-                    ErrorKind::Disconnected,
-                    "cannot send data",
-                ));
+                    return self.offline_send(data).await;
+                }
+                ClientStatus::Closed => {
+                    trace!("publish while connection is closed");
+
+                    if let Err(error) = self.offline_send(data).await {
+                        error!(%error, "couldn't store the send");
+                    }
+
+                    return Err(AstarteError::with(
+                        ErrorKind::Disconnected,
+                        "cannot send data",
+                    ));
+                }
             }
         }
 
@@ -661,34 +665,36 @@ where
     }
 
     async fn disconnect(&self) -> Result<(), AstarteError> {
-        self.state.disconnect();
+        self.state.disconnect().await;
 
         info!("device disconnected");
 
         Ok(())
     }
 
-    fn is_registered(&mut self) -> bool {
+    fn is_registered(&self) -> bool {
         self.get_status().is_registered()
     }
 
-    fn is_connected(&mut self) -> bool {
+    fn is_connected(&self) -> bool {
         self.get_status().is_connected()
     }
 
-    fn is_online(&mut self) -> bool {
+    fn is_online(&self) -> bool {
         self.get_status().is_online()
     }
 
-    fn get_status(&mut self) -> ConnectionEvent {
-        *self.device_status.borrow_and_update()
+    fn get_status(&self) -> ConnectionEvent {
+        *self.device_status.borrow()
     }
 
-    async fn wait_for_status<F>(&mut self, f: F) -> Result<(), AstarteError>
+    async fn wait_for_status<F>(&self, f: F) -> Result<(), AstarteError>
     where
         F: FnMut(&ConnectionEvent) -> bool + Send + Sync + 'static,
     {
-        self.device_status
+        let mut status = self.device_status.clone();
+
+        status
             .wait_for(f)
             .await
             .map(drop)
@@ -735,6 +741,7 @@ pub(crate) mod tests {
     use crate::builder::DEFAULT_CHANNEL_SIZE;
     use crate::event::DeviceStatus;
     use crate::interfaces::Interfaces;
+    use crate::state::ConnStatus;
     use crate::state::tests::mock_state;
     use crate::store::StoreCapabilities;
     use crate::store::memory::MemoryStore;
@@ -749,7 +756,6 @@ pub(crate) mod tests {
         client: DeviceClient<MockConfig, S>,
         pub(crate) client_rx: tokio::sync::mpsc::Receiver<Validated>,
         pub(crate) events: async_channel::Sender<DeviceEvent>,
-        pub(crate) status: tokio::sync::watch::Receiver<ConnStatus>,
         pub(crate) device_status_tx: tokio::sync::watch::Sender<ConnectionEvent>,
     }
 
@@ -793,12 +799,11 @@ pub(crate) mod tests {
 
         let (client_tx, client_rx) = tokio::sync::mpsc::channel(DEFAULT_CHANNEL_SIZE.get());
         let (events_tx, events_rx) = async_channel::bounded(DEFAULT_CHANNEL_SIZE.get());
-        let (status_tx, status_rx) = tokio::sync::watch::channel(initial_status);
 
         let (device_status_tx, device_status_rx) =
             tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Unknown));
 
-        let state = mock_state(store, status_tx, interfaces);
+        let state = mock_state(store, initial_status, interfaces);
 
         let client = DeviceClient::new(
             client_tx,
@@ -812,7 +817,6 @@ pub(crate) mod tests {
             client,
             client_rx,
             events: events_tx,
-            status: status_rx,
             device_status_tx,
         }
     }
@@ -894,16 +898,20 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn client_disconnect_closed() {
-        let mut client = mock_client(&[], ConnStatus::Offline);
+        let client = mock_client(&[], ConnStatus::Offline);
 
         client.disconnect().await.unwrap();
 
-        assert_eq!(*client.status.borrow_and_update(), ConnStatus::Disconnect);
+        assert_eq!(client.state.conn_status().await, ConnStatus::Disconnect);
+        assert_eq!(
+            client.state.client_status().await.status(),
+            ClientStatus::Closed
+        );
     }
 
     #[test]
     fn client_status() {
-        let mut client = mock_client(&[], ConnStatus::Offline);
+        let client = mock_client(&[], ConnStatus::Offline);
 
         assert_eq!(
             client.get_status(),
@@ -963,5 +971,76 @@ pub(crate) mod tests {
         assert!(client.is_registered());
         assert!(!client.is_connected());
         assert!(!client.is_online());
+    }
+
+    #[tokio::test]
+    async fn wait_for_status_immediate_async_and_disconnected() {
+        let TestClient {
+            client,
+            device_status_tx,
+            ..
+        } = mock_client(&[], ConnStatus::Offline);
+
+        // Immediate match
+        client
+            .wait_for_status(|s| s.status() == DeviceStatus::Unknown)
+            .await
+            .unwrap();
+
+        // Async transition match
+        {
+            let mut fut = std::pin::pin!(client.wait_for_status(|s| s.is_online()));
+            tokio::select! {
+                biased;
+                _ = &mut fut => panic!("wait_for_status should wait until Online"),
+                _ = tokio::task::yield_now() => {}
+            }
+
+            device_status_tx
+                .send(ConnectionEvent::new(DeviceStatus::Online))
+                .unwrap();
+            fut.await.unwrap();
+        }
+
+        // Dropping device_status_tx causes wait_for_status to fail with Disconnected.
+        drop(device_status_tx);
+        let err = client.wait_for_status(|_| false).await.unwrap_err();
+        assert_eq!(*err.kind(), ErrorKind::Disconnected);
+    }
+
+    #[tokio::test]
+    async fn send_waits_for_status_write_lock() {
+        use crate::test::{E2E_DEVICE_DATASTREAM, E2E_DEVICE_DATASTREAM_NAME};
+
+        let TestClient {
+            client,
+            mut client_rx,
+            ..
+        } = mock_client(
+            &[E2E_DEVICE_DATASTREAM],
+            ConnStatus::Connected {
+                session_present: false,
+            },
+        );
+        let conn = client.state.connection_state();
+        let guard = conn.write_connection().await;
+
+        let mut fut = std::pin::pin!(client.send_individual_with_timestamp(
+            E2E_DEVICE_DATASTREAM_NAME,
+            "/integer_endpoint",
+            AstarteData::Integer(42),
+            Timestamp::now(),
+        ));
+
+        tokio::select! {
+            biased;
+            _ = &mut fut => panic!("send should block while write guard is held"),
+            _ = tokio::task::yield_now() => {}
+        }
+        assert!(client_rx.is_empty());
+
+        assert!(guard.set_online());
+        fut.await.unwrap();
+        assert!(client_rx.try_recv().is_ok());
     }
 }

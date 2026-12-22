@@ -782,6 +782,16 @@ impl PropertyStore for SqliteStore {
             .wrap_err(StoreError::DeviceProps)
     }
 
+    async fn count_device_props_with_unset(
+        &self,
+        state: PropertyState,
+    ) -> Result<usize, Error<StoreError>> {
+        self.pool
+            .acquire_reader(move |reader| reader.count_props_with_unset(Ownership::Device, state))
+            .await
+            .wrap_err_msg(StoreError::DeviceProps, "while counting device properties")
+    }
+
     async fn reset_session(&self) -> Result<(), Error<StoreError>> {
         self.pool
             .acquire_writer(move |writer| writer.reset_session())

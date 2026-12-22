@@ -69,8 +69,11 @@ mock! {
         pub(crate) async fn unsent_publishes_call(
             &self,
             limit: usize,
+            last_id: Option<Id>,
             buf: &mut Vec<(Id, crate::retention::PublishInfo<'static>)>,
         ) -> Result<usize, Error<RetentionError>>;
+
+        pub(crate) async fn count_unsent_publishes_call(&self) -> Result<usize, Error<RetentionError>>;
 
         pub(crate) async fn reset_all_publishes_call(&self) -> Result<(), Error<RetentionError>>;
 
@@ -169,6 +172,11 @@ mock! {
             last_updated_at: Option<UpdatedAt>,
         ) -> Result<Vec<OptStoredProp>, Error<StoreError>>;
 
+        async fn count_device_props_with_unset(
+            &self,
+            state: PropertyState,
+        ) -> Result<usize, Error<StoreError>>;
+
         async fn reset_session(&self) -> Result<(), Error<StoreError>>;
     }
 
@@ -228,9 +236,14 @@ impl StoredRetention for MockStore {
     async fn unsent_publishes(
         &self,
         limit: usize,
+        last_id: Option<Id>,
         buf: &mut Vec<(Id, crate::retention::PublishInfo<'static>)>,
     ) -> Result<usize, Error<RetentionError>> {
-        self.unsent_publishes_call(limit, buf).await
+        self.unsent_publishes_call(limit, last_id, buf).await
+    }
+
+    async fn count_unsent_publishes(&self) -> Result<usize, Error<RetentionError>> {
+        self.count_unsent_publishes_call().await
     }
 
     async fn reset_all_publishes(&self) -> Result<(), Error<RetentionError>> {

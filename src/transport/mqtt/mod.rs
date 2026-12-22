@@ -220,8 +220,11 @@ pub(crate) mod test {
             })
             .returning(|_| Ok(()));
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
-        let state = ConnectionState::new(Arc::new(mock_state(store, status_tx, Interfaces::new())));
+        let state = ConnectionState::new(Arc::new(mock_state(
+            store,
+            ConnStatus::Online,
+            Interfaces::new(),
+        )));
 
         let interfaces = state.interfaces().read().await;
 
@@ -300,8 +303,11 @@ pub(crate) mod test {
             })
             .returning(|_| Ok(()));
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
-        let state = ConnectionState::new(Arc::new(mock_state(store, status_tx, Interfaces::new())));
+        let state = ConnectionState::new(Arc::new(mock_state(
+            store,
+            ConnStatus::Online,
+            Interfaces::new(),
+        )));
 
         let (mut client, _connection) = mock_mqtt_connection(client, eventl).await;
 
@@ -362,8 +368,11 @@ pub(crate) mod test {
             })
             .returning(|_| Ok(()));
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
-        let state = ConnectionState::new(Arc::new(mock_state(store, status_tx, Interfaces::new())));
+        let state = ConnectionState::new(Arc::new(mock_state(
+            store,
+            ConnStatus::Online,
+            Interfaces::new(),
+        )));
 
         let interfaces = state.interfaces().read().await;
 
@@ -426,8 +435,11 @@ pub(crate) mod test {
             })
             .returning(|_| Err(Error::new(SessionError::AddInterfaces)));
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
-        let state = ConnectionState::new(Arc::new(mock_state(store, status_tx, Interfaces::new())));
+        let state = ConnectionState::new(Arc::new(mock_state(
+            store,
+            ConnStatus::Online,
+            Interfaces::new(),
+        )));
         let interfaces = state.interfaces().read().await;
 
         let (mut client, _mqtt_connection) = mock_mqtt_connection(client, eventl).await;
@@ -488,10 +500,9 @@ pub(crate) mod test {
 
         let (mut client, _mqtt_connection) = mock_mqtt_connection(client, eventl).await;
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
         let state = ConnectionState::new(Arc::new(mock_state(
             store,
-            status_tx,
+            ConnStatus::Online,
             Interfaces::from_iter([to_remove.clone()]),
         )));
 
@@ -552,10 +563,9 @@ pub(crate) mod test {
             })
             .returning(|_| Err(Error::new(SessionError::RemoveInterfaces)));
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
         let state = ConnectionState::new(Arc::new(mock_state(
             store,
-            status_tx,
+            ConnStatus::Online,
             Interfaces::from_iter([to_remove.clone()]),
         )));
 
@@ -636,10 +646,9 @@ pub(crate) mod test {
             })
             .returning(|_| Ok(()));
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
         let state = ConnectionState::new(Arc::new(mock_state(
             store,
-            status_tx,
+            ConnStatus::Online,
             Interfaces::from_iter([
                 device_properties.clone(),
                 server_properties.clone(),
@@ -662,10 +671,9 @@ pub(crate) mod test {
 
     #[tokio::test]
     async fn should_send_individual_success() {
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Online);
         let _state = ConnectionState::new(Arc::new(mock_state(
             MockStore::new(),
-            status_tx,
+            ConnStatus::Online,
             Interfaces::new(),
         )));
 

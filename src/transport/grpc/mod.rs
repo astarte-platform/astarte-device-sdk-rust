@@ -812,6 +812,7 @@ impl ConnectionConfig for Grpc {
             retention_ctx: state.retention_ctx,
             interfaces: state.interfaces,
             status: state.status,
+            status_notify: state.status_notify,
             cert_expiry: state.cert_expiry,
             volatile_store: state.volatile_store,
             store,
@@ -1101,10 +1102,9 @@ mod test {
 
         let (mut client, mut connection) = mock_grpc(mock_client_tx, mock_client_rx).await.unwrap();
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Offline);
         let state = ConnectionState::new(Arc::new(mock_state(
             MockStore::new(),
-            status_tx,
+            ConnStatus::Offline,
             Interfaces::new(),
         )));
 
@@ -1173,10 +1173,9 @@ mod test {
 
         let (mut client, _connection) = mock_grpc(mock_client_tx, mock_client_rx).await.unwrap();
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Offline);
         let state = ConnectionState::new(Arc::new(mock_state(
             MemoryStore::new(),
-            status_tx,
+            ConnStatus::Offline,
             Interfaces::new(),
         )));
 
@@ -1343,11 +1342,9 @@ mod test {
 
         let (_client, mut connection) = mock_grpc(mock_client_tx, mock_client_rx).await.unwrap();
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Offline);
-
         let state = ConnectionState::new(Arc::new(mock_state(
             MemoryStore::new(),
-            status_tx,
+            ConnStatus::Offline,
             Interfaces::from_iter([interface]),
         )));
 
@@ -1414,10 +1411,9 @@ mod test {
 
         let (_client, mut connection) = mock_grpc(mock_client_tx, mock_client_rx).await.unwrap();
 
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Offline);
         let state = ConnectionState::new(Arc::new(mock_state(
             MemoryStore::new(),
-            status_tx,
+            ConnStatus::Offline,
             Interfaces::from_iter([interface]),
         )));
         let interfaces = state.interfaces().read().await;
@@ -1425,9 +1421,6 @@ mod test {
         let res = connection.connect(&state, &interfaces, true).await.unwrap();
         assert_eq!(res, ControlFlow::Break(false));
 
-        let (_status_tx, _status_rx) = tokio::sync::watch::channel(ConnStatus::Connected {
-            session_present: false,
-        });
         let (events_tx, events_rx) = async_channel::bounded(10);
 
         #[cfg(feature = "encrypted-endpoints")]

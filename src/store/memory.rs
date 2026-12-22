@@ -425,6 +425,20 @@ impl PropertyStore for MemoryStore {
         Ok(props)
     }
 
+    async fn count_device_props_with_unset(
+        &self,
+        state: PropertyState,
+    ) -> Result<usize, Error<StoreError>> {
+        let store = self.store.read().await;
+
+        let count = store
+            .values()
+            .filter(|v| v.ownership == Ownership::Device && v.state == state)
+            .count();
+
+        Ok(count)
+    }
+
     async fn reset_session(&self) -> Result<(), Error<StoreError>> {
         let mut store = self.store.write().await;
 

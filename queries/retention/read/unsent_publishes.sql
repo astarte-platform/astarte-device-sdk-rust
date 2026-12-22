@@ -18,7 +18,11 @@ WHERE
     retention_publish.sent = FALSE
     AND (
         retention_publish.expiry_t_secs IS NULL
-        OR retention_publish.expiry_t_secs >= ?
+        OR retention_publish.expiry_t_secs >= ?1
+    )
+    AND (
+        ?2 IS NULL
+        OR (retention_publish.t_millis, retention_publish.counter) > (?2, ?3)
     )
 ORDER BY retention_publish.t_millis ASC, retention_publish.counter ASC
-LIMIT ?;
+LIMIT ?4;

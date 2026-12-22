@@ -173,6 +173,12 @@ pub trait PropertyStore: Send + Sync + 'static {
         last_updated_at: Option<UpdatedAt>,
     ) -> impl Future<Output = Result<Vec<OptStoredProp>, Error<StoreError>>> + Send;
 
+    /// Counts the device properties (including unset ones) matching the given state.
+    fn count_device_props_with_unset(
+        &self,
+        state: PropertyState,
+    ) -> impl Future<Output = Result<usize, Error<StoreError>>> + Send;
+
     /// Resets the state of properties
     ///
     /// Deletes all the unset and reset epoch and state.
@@ -241,8 +247,13 @@ impl StoredRetention for MissingCapability {
     async fn unsent_publishes(
         &self,
         _limit: usize,
+        _last_id: Option<Id>,
         _buf: &mut Vec<(Id, PublishInfo<'static>)>,
     ) -> Result<usize, Error<RetentionError>> {
+        unreachable!("the type is Un-constructable");
+    }
+
+    async fn count_unsent_publishes(&self) -> Result<usize, Error<RetentionError>> {
         unreachable!("the type is Un-constructable");
     }
 
@@ -664,6 +675,96 @@ pub(crate) mod tests {
 
         // test all types
         check_for_all_types(&store, ctx).await;
+
+        check_count_device_props_with_unset(&store, &device_prop, device_mapping, &server_prop)
+            .await;
+    }
+
+    async fn assert_counts<S: PropertyStore>(store: &S, changed: usize, completed: usize) {
+        assert_eq!(
+            store
+                .count_device_props_with_unset(PropertyState::Changed)
+                .await
+                .unwrap(),
+            changed
+        );
+        assert_eq!(
+            store
+                .count_device_props_with_unset(PropertyState::Completed)
+                .await
+                .unwrap(),
+            completed
+        );
+    }
+
+    async fn check_count_device_props_with_unset<S>(
+        store: &S,
+        device_prop: &Prop,
+        device_mapping: PropertyMapping<'_>,
+        server_prop: &Prop,
+    ) where
+        S: PropertyStore,
+    {
+        store.clear().await.unwrap();
+        assert_counts(store, 0, 0).await;
+
+        // Server properties must not be counted.
+        store.store_prop(server_prop.clone()).await.unwrap();
+        assert_counts(store, 0, 0).await;
+
+        // Store device property -> Changed == 1, Completed == 0
+        let meta = store.store_prop(device_prop.clone()).await.unwrap();
+        assert_counts(store, 1, 0).await;
+
+        // Mark completed -> Changed == 0, Completed == 1
+        assert!(
+            store
+                .update_state(
+                    &device_prop.interface,
+                    &device_prop.path,
+                    PropertyState::Completed,
+                    meta.epoch().unwrap(),
+                )
+                .await
+                .unwrap()
+        );
+        assert_counts(store, 0, 1).await;
+
+        // Unset -> still counted as Changed (1), Completed == 0
+        let unset_meta = store
+            .unset_prop(&device_mapping, device_prop.updated_at)
+            .await
+            .unwrap();
+        assert_counts(store, 1, 0).await;
+
+        // Delete unset property -> Changed == 0
+        assert!(
+            store
+                .delete_device_prop(
+                    &device_prop.interface,
+                    &device_prop.path,
+                    unset_meta.epoch().unwrap(),
+                )
+                .await
+                .unwrap()
+        );
+        assert_counts(store, 0, 0).await;
+
+        // Store, complete, and reset_session -> Changed == 1
+        let meta = store.store_prop(device_prop.clone()).await.unwrap();
+        assert!(
+            store
+                .update_state(
+                    &device_prop.interface,
+                    &device_prop.path,
+                    PropertyState::Completed,
+                    meta.epoch().unwrap(),
+                )
+                .await
+                .unwrap()
+        );
+        store.reset_session().await.unwrap();
+        assert_counts(store, 1, 0).await;
     }
 
     async fn check_load_non_existing<S>(store: &S, device_property_mapping: PropertyMapping<'_>)

@@ -65,7 +65,7 @@ async fn main() -> eyre::Result<()> {
     let file_path = args
         .config
         .as_deref()
-        .unwrap_or_else(|| Path::new("./examples/object_datastream/configuration.json"));
+        .unwrap_or_else(|| Path::new("./examples/registration/configuration.json"));
     let file = std::fs::read_to_string(file_path)?;
     let Config {
         realm,

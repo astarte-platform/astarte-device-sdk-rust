@@ -206,15 +206,21 @@ pub trait StoredRetention: Clone + Send + Sync + 'static {
 
     /// Resend all the publishes that were not sent.
     ///
-    /// It will fetch at most `limit` elements and store them in the [`Vec`], returning the actual
-    /// number of stored elements.
+    /// It will fetch at most `limit` elements strictly after `last_id` (if provided), ordered by
+    /// [`Id`], and store them in the [`Vec`], returning the actual number of stored elements.
     ///
     /// This function is designed to be called multiple times, so the vector is passed from the
     /// caller to be re-used and not reallocated.
     fn unsent_publishes(
         &self,
         limit: usize,
+        last_id: Option<Id>,
         buf: &mut Vec<(Id, PublishInfo<'static>)>,
+    ) -> impl Future<Output = Result<usize, Error<RetentionError>>> + Send;
+
+    /// Returns the number of publishes that have not been sent yet (excluding expired ones).
+    fn count_unsent_publishes(
+        &self,
     ) -> impl Future<Output = Result<usize, Error<RetentionError>>> + Send;
 
     /// Marks all publishes as unset and cleans up expired publishes.

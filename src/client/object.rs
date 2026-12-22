@@ -280,7 +280,7 @@ mod tests {
         let read = client
             .state
             .store()
-            .unsent_publishes(2, &mut stored)
+            .unsent_publishes(2, None, &mut stored)
             .await
             .unwrap();
         assert_eq!(read, 1);
@@ -448,7 +448,7 @@ mod tests {
         let read = client
             .state
             .store()
-            .unsent_publishes(2, &mut stored)
+            .unsent_publishes(2, None, &mut stored)
             .await
             .unwrap();
         assert_eq!(read, 1);
@@ -520,7 +520,7 @@ mod tests {
         let read = client
             .state
             .store()
-            .unsent_publishes(2, &mut stored)
+            .unsent_publishes(2, None, &mut stored)
             .await
             .unwrap();
 

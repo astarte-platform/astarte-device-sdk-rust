@@ -66,6 +66,10 @@ impl VolatileStore {
         self.store.lock().await.get_unsent(buf, limit)
     }
 
+    pub(crate) async fn count_unsent(&self) -> usize {
+        self.store.lock().await.count_unsent()
+    }
+
     pub(crate) async fn reset_sent(&self) {
         self.store.lock().await.reset_sent()
     }
@@ -146,6 +150,12 @@ impl State {
         unsent.extend(unsent_iter);
 
         unsent.len() - before
+    }
+
+    fn count_unsent(&mut self) -> usize {
+        self.remove_expired();
+
+        self.store.iter().filter(|item| !item.sent).count()
     }
 
     fn mark_sent(&mut self, id: &Id, sent: bool) -> Option<bool> {
@@ -885,5 +895,55 @@ mod tests {
         assert!(check_is_unsent_element(&buf[1].1));
         assert!(check_is_unsent_element(&buf[2].1));
         assert!(check_is_unsent_element(&buf[3].1));
+    }
+
+    #[test]
+    fn should_count_unsent() {
+        let valid = ValidatedIndividual {
+            interface: "interface".to_string(),
+            path: "/path".to_string(),
+            version_major: 1,
+            reliability: Reliability::Unique,
+            retention: Retention::Volatile { expiry: None },
+            data: AstarteData::Integer(42),
+            timestamp: None,
+            #[cfg(feature = "encrypted-endpoints")]
+            encrypted: false,
+        };
+        let expired = ValidatedIndividual {
+            interface: "interface".to_string(),
+            path: "/expired".to_string(),
+            version_major: 1,
+            reliability: Reliability::Unique,
+            retention: Retention::Volatile {
+                expiry: Some(Duration::from_nanos(1)),
+            },
+            data: AstarteData::Integer(42),
+            timestamp: None,
+            #[cfg(feature = "encrypted-endpoints")]
+            encrypted: false,
+        };
+
+        let mut store = State::with_capacity(10);
+        let ctx = Context::new();
+
+        assert_eq!(store.count_unsent(), 0);
+
+        let id1 = ctx.next();
+        let id2 = ctx.next();
+        let id_expired = ctx.next();
+
+        store.push(id1, valid.clone(), false);
+        store.push(id2, valid, false);
+        store.push(id_expired, expired, false);
+        store.store[2].store_time -= Duration::from_secs(1);
+
+        assert_eq!(store.count_unsent(), 2);
+
+        store.mark_sent(&id1, true);
+        assert_eq!(store.count_unsent(), 1);
+
+        store.mark_received(&id2);
+        assert_eq!(store.count_unsent(), 0);
     }
 }
