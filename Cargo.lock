@@ -156,7 +156,7 @@ dependencies = [
 
 [[package]]
 name = "astarte-device-error"
-version = "0.16.0-alpha.3"
+version = "0.16.0-alpha.4"
 
 [[package]]
 name = "astarte-device-fdo"
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "astarte-device-sdk"
-version = "0.16.0-alpha.3"
+version = "0.16.0-alpha.4"
 dependencies = [
  "astarte-device-error",
  "astarte-device-fdo",
@@ -249,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "astarte-device-sdk-derive"
-version = "0.16.0-alpha.3"
+version = "0.16.0-alpha.4"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "astarte-device-sdk-mock"
-version = "0.16.0-alpha.3"
+version = "0.16.0-alpha.4"
 dependencies = [
  "astarte-device-sdk",
  "jiff",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "astarte-device-tls"
-version = "0.16.0-alpha.3"
+version = "0.16.0-alpha.4"
 dependencies = [
  "aws-lc-rs",
  "cfg-if",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "astarte-test-utils"
-version = "0.16.0-alpha.3"
+version = "0.16.0-alpha.4"
 dependencies = [
  "insta",
 ]
@@ -1054,7 +1054,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "e2e-test"
-version = "0.16.0-alpha.3"
+version = "0.16.0-alpha.4"
 dependencies = [
  "astarte-device-sdk",
  "astarte-device-tls",

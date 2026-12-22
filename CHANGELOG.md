@@ -22,8 +22,14 @@ SPDX-License-Identifier: Apache-2.0
 
 All notable changes to this project will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.16.0-alpha.4](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/v0.16.0-alpha.3...v0.16.0-alpha.4) - 2026-12-22
+
+### Changed
+
+- _(resend)_ lock while checking if we resent all the properties
 
 ## [0.16.0-alpha.3](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/astarte-device-sdk-mock-v0.16.0-alpha.2...astarte-device-sdk-mock-v0.16.0-alpha.3) - 2026-12-18
 
@@ -75,7 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Other
 
-- _(v0.14.5)_ forward port the release ([#757](https://github.com/astarte-platform/astarte-device-sdk-rust/pull/757))
+- _(v0.14.5)_ forward port the release
+  ([#757](https://github.com/astarte-platform/astarte-device-sdk-rust/pull/757))
 
 ## [0.14.5](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/v0.14.4...v0.14.5) - 2026-09-21
 
