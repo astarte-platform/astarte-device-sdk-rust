@@ -29,6 +29,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- _(resend)_ lock while cheking if we resent all the properties
+
+## [0.16.0-alpha.4](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/v0.16.0-alpha.3...v0.16.0-alpha.4) - 2026-12-22
+
+### Changed
+
 - _(resend)_ lock while checking if we resent all the properties
 
 ## [0.16.0-alpha.3](https://github.com/astarte-platform/astarte-device-sdk-rust/compare/astarte-device-sdk-mock-v0.16.0-alpha.2...astarte-device-sdk-mock-v0.16.0-alpha.3) - 2026-12-18
