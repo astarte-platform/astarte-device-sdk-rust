@@ -64,7 +64,7 @@ jobs:
         id: astarte
         uses: astarte-platform/astarte-cluster-action@c68b2be32fb5fdb87353601a47471926deba9a35 # TODO: change
         with:
-          astarte_version: 1.5.0-rc.1
+          astarte_version: 1.5.0-rc.2
           astarte_chart_version: 27.1.0-rc.0
       - run: ./scripts/ci/e2e-test.sh
       - run: ./scripts/ci/run-examples.sh
