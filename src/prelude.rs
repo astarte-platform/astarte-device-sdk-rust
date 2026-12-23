@@ -37,4 +37,4 @@ pub use device::*;
 pub use properties::*;
 
 #[cfg(feature = "derive")]
-pub use crate::IntoAstarteObject;
+pub use crate::{AstarteInterface, IntoAstarteObject};

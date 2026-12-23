@@ -16,119 +16,228 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::HashMap;
-
-use astarte_device_sdk::{AstarteData, Client};
+use astarte_device_sdk::types::AstarteData;
+use astarte_device_sdk::{AstarteInterface, types::Double};
 use eyre::ensure;
 use jiff::Timestamp;
 use tracing::{info, instrument};
 
 use crate::channel::IncomingData;
-use crate::data::InterfaceData;
+use crate::data::OVERFLOW_LONG;
 use crate::utils::check_astarte_value;
 use crate::{AstarteClient, Channel};
 
-#[derive(Debug)]
-struct DeviceDatastream {}
-
-impl InterfaceData for DeviceDatastream {
-    fn interface() -> String {
-        "org.astarte-platform.rust.e2etest.DeviceDatastream".to_string()
-    }
-}
-
-/// Send a value with a long integer > 2^53 + 1
-#[derive(Debug)]
-struct DeviceDatastreamOverflow {}
-
-impl InterfaceData for DeviceDatastreamOverflow {
-    fn interface() -> String {
-        "org.astarte-platform.rust.e2etest.DeviceDatastream".to_string()
-    }
-
-    fn data() -> eyre::Result<HashMap<String, AstarteData>> {
-        let mut data = HashMap::with_capacity(2);
-
-        data.insert(
-            "/longinteger_endpoint".to_string(),
-            AstarteData::LongInteger(2i64.pow(55)),
-        );
-        data.insert(
-            "/longintegerarray_endpoint".to_string(),
-            AstarteData::LongIntegerArray(vec![2i64.pow(55); 4]),
-        );
-
-        Ok(data)
-    }
-}
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "../../interfaces/org.astarte-platform.rust.e2etest.DeviceDatastream.json"
+)]
+pub(crate) struct DeviceDatastream;
 
 /// Test retention and reliability combinations
-#[derive(Debug)]
-struct CustomDeviceDatastream {}
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "../../interfaces/org.astarte-platform.rust.e2etest.CustomDeviceDatastream.json"
+)]
+pub(crate) struct CustomDeviceDatastream;
 
-impl InterfaceData for CustomDeviceDatastream {
-    fn interface() -> String {
-        "org.astarte-platform.rust.e2etest.CustomDeviceDatastream".to_string()
-    }
+pub(crate) async fn assert_channel_individual(
+    channel: &Channel,
+    exp_interface: &str,
+    exp_path: &str,
+    exp_data: &AstarteData,
+) -> eyre::Result<()> {
+    let IncomingData {
+        interface,
+        path,
+        value,
+    } = channel.next_data_event().await?;
 
-    fn data() -> eyre::Result<HashMap<String, AstarteData>> {
-        let data = HashMap::from_iter(
-            [
-                ("/volatileUnreliable", AstarteData::LongInteger(42)),
-                ("/volatileGuaranteed", AstarteData::Boolean(false)),
-                ("/volatileUnique", AstarteData::try_from(35.2)?),
-                ("/storedUnreliable", AstarteData::LongInteger(42)),
-                ("/storedGuaranteed", AstarteData::Boolean(false)),
-                ("/storedUnique", AstarteData::try_from(35.2)?),
-            ]
-            .map(|(k, v)| (k.to_string(), v)),
-        );
+    ensure!(interface == exp_interface);
+    ensure!(path == exp_path);
+    check_astarte_value(exp_data, &value)?;
 
-        Ok(data)
-    }
-}
-
-pub(crate) async fn validate_individual<T>(
-    channel: &mut Channel,
-    client: &mut AstarteClient,
-) -> eyre::Result<()>
-where
-    T: InterfaceData,
-{
-    let data = T::data()?;
-    let interface_name = T::interface();
-
-    for (data_path, data) in data {
-        client
-            .send_individual_with_timestamp(
-                &interface_name,
-                &data_path,
-                data.clone(),
-                Timestamp::now(),
-            )
-            .await?;
-
-        let IncomingData {
-            interface,
-            path,
-            value,
-        } = channel.next_data_event().await?;
-
-        ensure!(interface == interface_name);
-        ensure!(path == data_path);
-        check_astarte_value(&data, &value)?;
-
-        info!(interface, path, "validated")
-    }
+    info!(interface, path, "validated");
 
     Ok(())
 }
 
+macro_rules! check_all_14_individual {
+    ($iface:ty, $channel:expr, $client:expr) => {{
+        let sample = $crate::data::AllTypesData::sample();
+
+        macro_rules! send_and_check {
+            ($method:ident, $ep:literal, $val:expr) => {{
+                let val = $val;
+                <$iface>::$method($client, val.clone(), jiff::Timestamp::now()).await?;
+                $crate::device::individual::assert_channel_individual(
+                    $channel,
+                    <$iface>::INTERFACE_NAME,
+                    $ep,
+                    &astarte_device_sdk::types::AstarteData::from(val),
+                )
+                .await?;
+            }};
+        }
+
+        send_and_check!(
+            send_double_endpoint,
+            "/double_endpoint",
+            sample.double_endpoint
+        );
+        send_and_check!(
+            send_integer_endpoint,
+            "/integer_endpoint",
+            sample.integer_endpoint
+        );
+        send_and_check!(
+            send_boolean_endpoint,
+            "/boolean_endpoint",
+            sample.boolean_endpoint
+        );
+        send_and_check!(
+            send_longinteger_endpoint,
+            "/longinteger_endpoint",
+            sample.longinteger_endpoint
+        );
+        send_and_check!(
+            send_string_endpoint,
+            "/string_endpoint",
+            sample.string_endpoint
+        );
+        send_and_check!(
+            send_binaryblob_endpoint,
+            "/binaryblob_endpoint",
+            sample.binaryblob_endpoint
+        );
+        send_and_check!(
+            send_datetime_endpoint,
+            "/datetime_endpoint",
+            sample.datetime_endpoint
+        );
+        send_and_check!(
+            send_doublearray_endpoint,
+            "/doublearray_endpoint",
+            sample.doublearray_endpoint
+        );
+        send_and_check!(
+            send_integerarray_endpoint,
+            "/integerarray_endpoint",
+            sample.integerarray_endpoint
+        );
+        send_and_check!(
+            send_booleanarray_endpoint,
+            "/booleanarray_endpoint",
+            sample.booleanarray_endpoint
+        );
+        send_and_check!(
+            send_longintegerarray_endpoint,
+            "/longintegerarray_endpoint",
+            sample.longintegerarray_endpoint
+        );
+        send_and_check!(
+            send_stringarray_endpoint,
+            "/stringarray_endpoint",
+            sample.stringarray_endpoint
+        );
+        send_and_check!(
+            send_binaryblobarray_endpoint,
+            "/binaryblobarray_endpoint",
+            sample.binaryblobarray_endpoint
+        );
+        send_and_check!(
+            send_datetimearray_endpoint,
+            "/datetimearray_endpoint",
+            sample.datetimearray_endpoint
+        );
+    }};
+}
+
+pub(crate) use check_all_14_individual;
+
 #[instrument(skip_all)]
 pub(crate) async fn check(channel: &mut Channel, client: &mut AstarteClient) -> eyre::Result<()> {
-    validate_individual::<DeviceDatastream>(channel, client).await?;
-    validate_individual::<DeviceDatastreamOverflow>(channel, client).await?;
-    validate_individual::<CustomDeviceDatastream>(channel, client).await?;
+    check_all_14_individual!(DeviceDatastream, channel, client);
+
+    // Overflow (> 2^53 + 1)
+    DeviceDatastream::send_longinteger_endpoint(client, OVERFLOW_LONG, Timestamp::now()).await?;
+    assert_channel_individual(
+        channel,
+        DeviceDatastream::INTERFACE_NAME,
+        "/longinteger_endpoint",
+        &AstarteData::LongInteger(OVERFLOW_LONG),
+    )
+    .await?;
+
+    let overflow_arr = vec![OVERFLOW_LONG; 4];
+    DeviceDatastream::send_longintegerarray_endpoint(
+        client,
+        overflow_arr.clone(),
+        Timestamp::now(),
+    )
+    .await?;
+    assert_channel_individual(
+        channel,
+        DeviceDatastream::INTERFACE_NAME,
+        "/longintegerarray_endpoint",
+        &AstarteData::LongIntegerArray(overflow_arr),
+    )
+    .await?;
+
+    // Custom retention and reliability combinations
+    let d_val = Double::try_from(35.2)?;
+    CustomDeviceDatastream::send_volatile_unreliable(client, 42, Timestamp::now()).await?;
+    assert_channel_individual(
+        channel,
+        CustomDeviceDatastream::INTERFACE_NAME,
+        "/volatileUnreliable",
+        &AstarteData::LongInteger(42),
+    )
+    .await?;
+
+    CustomDeviceDatastream::send_volatile_guaranteed(client, false, Timestamp::now()).await?;
+    assert_channel_individual(
+        channel,
+        CustomDeviceDatastream::INTERFACE_NAME,
+        "/volatileGuaranteed",
+        &AstarteData::Boolean(false),
+    )
+    .await?;
+
+    CustomDeviceDatastream::send_volatile_unique(client, d_val, Timestamp::now()).await?;
+    assert_channel_individual(
+        channel,
+        CustomDeviceDatastream::INTERFACE_NAME,
+        "/volatileUnique",
+        &AstarteData::Double(d_val),
+    )
+    .await?;
+
+    CustomDeviceDatastream::send_stored_unreliable(client, 42, Timestamp::now()).await?;
+    assert_channel_individual(
+        channel,
+        CustomDeviceDatastream::INTERFACE_NAME,
+        "/storedUnreliable",
+        &AstarteData::LongInteger(42),
+    )
+    .await?;
+
+    CustomDeviceDatastream::send_stored_guaranteed(client, false, Timestamp::now()).await?;
+    assert_channel_individual(
+        channel,
+        CustomDeviceDatastream::INTERFACE_NAME,
+        "/storedGuaranteed",
+        &AstarteData::Boolean(false),
+    )
+    .await?;
+
+    CustomDeviceDatastream::send_stored_unique(client, d_val, Timestamp::now()).await?;
+    assert_channel_individual(
+        channel,
+        CustomDeviceDatastream::INTERFACE_NAME,
+        "/storedUnique",
+        &AstarteData::Double(d_val),
+    )
+    .await?;
 
     Ok(())
 }

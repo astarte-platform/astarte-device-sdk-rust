@@ -6,7 +6,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
 //
-//    http://www.apache.org/licenses/LICENSE-2.0
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
@@ -26,10 +26,11 @@ use proc_macro::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::{GenericParam, Generics, parse_macro_input, parse_quote};
 
-use crate::{case::RenameRule, event::FromEventDerive};
+use crate::{case::RenameRule, event::FromEventDerive, interface::AstarteInterfaceDerive};
 
 mod case;
 mod event;
+mod interface;
 
 /// Handle for the `#[derive(IntoAstarteObject)]` derive macro.
 ///
@@ -251,6 +252,41 @@ pub fn from_event_derive(input: TokenStream) -> TokenStream {
     let res = FromEventDerive::from_derive_input(&input).and_then(|from_event| from_event.quote());
 
     // Build the trait implementation
+    match res {
+        Ok(t) => t.into(),
+        Err(err) => err.write_errors().into(),
+    }
+}
+
+/// Derive macro `#[derive(AstarteInterface)]` to generate type-checked Astarte interface
+/// bindings directly from an interface JSON file.
+///
+/// Uses `#[astarte_interface(path = "...")]` (resolved relative to the calling file, falling back
+/// to `CARGO_MANIFEST_DIR`) or `#[astarte_interface(json = "...")]`, and optional `#[mapping(...)]`
+/// attributes on fields or variants.
+///
+/// ### Generated Items
+///
+/// Every derived type receives:
+/// - `INTERFACE_NAME: &'static str`, `VERSION_MAJOR: i32`, `VERSION_MINOR: i32`,
+///   and `fn interface() -> Interface` for introspection.
+/// - **Device-owned Object Datastream** (named `struct`): implements `From<Self> for AstarteObject`
+///   and `async fn send(self, client: &impl Client, <params...>, [timestamp: Timestamp])`.
+/// - **Device-owned Individual Datastream** (empty/unit `struct`): generates
+///   `async fn send_<endpoint>(client: &impl Client, <params...>, value, [timestamp: Timestamp])`.
+/// - **Device-owned Properties** (empty/unit `struct`): generates `set_<endpoint>`,
+///   `get_<endpoint>` (via `PropAccess`), and `unset_<endpoint>` (when `allow_unset: true`).
+/// - **Server-owned Object Datastream** (named `struct`): implements `FromEvent` with exhaustive
+///   mapping/type validation and optional `#[mapping(param)]` path parameter extraction.
+/// - **Server-owned Individual Datastream / Properties** (`enum`): implements `FromEvent` with
+///   exhaustive `#[mapping(endpoint = "...")]` coverage, optional `#[mapping(param)]` fields in
+///   struct variants, and `get_<endpoint>` getters on properties enums.
+#[proc_macro_derive(AstarteInterface, attributes(astarte_interface, mapping))]
+pub fn astarte_interface_derive(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as syn::DeriveInput);
+
+    let res = AstarteInterfaceDerive::from_derive_input(&input).and_then(|iface| iface.quote());
+
     match res {
         Ok(t) => t.into(),
         Err(err) => err.write_errors().into(),

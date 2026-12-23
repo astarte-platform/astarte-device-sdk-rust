@@ -251,6 +251,7 @@ dependencies = [
 name = "astarte-device-sdk-derive"
 version = "0.16.0-alpha.4"
 dependencies = [
+ "astarte-interfaces",
  "darling",
  "proc-macro2",
  "quote",
@@ -297,9 +298,9 @@ dependencies = [
 
 [[package]]
 name = "astarte-interfaces"
-version = "1.1.0"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6fb679cfcf6e84171c1f559b82b388345fe9f3b8e43062830b79576b7fedba37"
+checksum = "7600ff1fa9f11f146ce025f32ba94adcffe50465089f693aa6a33a4c6a0b25df"
 dependencies = [
  "cfg-if",
  "regex",

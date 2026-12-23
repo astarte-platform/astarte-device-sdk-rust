@@ -18,17 +18,16 @@
 
 //! Example on connecting to the Astarte MessageHub.
 
-use std::{f64, time::Duration};
+use std::time::Duration;
 
-use astarte_device_sdk::aggregate::AstarteObject;
 use astarte_device_sdk::builder::DeviceBuilder;
 use astarte_device_sdk::prelude::*;
 use astarte_device_sdk::store::{SqliteStore, StoreCapabilities};
 use astarte_device_sdk::transport::grpc::Grpc;
 use astarte_device_sdk::transport::grpc::store::GrpcStore;
 use astarte_device_sdk::transport::grpc::tonic::transport::Endpoint;
+use astarte_device_sdk::types::Double;
 use astarte_device_sdk::{DeviceClient, DeviceConnection};
-use eyre::OptionExt;
 use tokio::task::JoinSet;
 use tracing::{error, info, level_filters::LevelFilter, warn};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -41,33 +40,35 @@ const MESSAGE_HUB_URL: &str = "http://127.0.0.1:50051";
 /// Writable directory to store the persistent state of the device
 const STORE_DIRECTORY: &str = "./store-dir";
 
-const AGGREGATED_DEVICE: &str =
-    include_str!("../../docs/interfaces/org.astarte-platform.rust.get-started.Aggregated.json");
-const INDIVIDUAL_DEVICE: &str = include_str!(
-    "../../docs/interfaces/org.astarte-platform.rust.get-started.IndividualDevice.json"
-);
-const INDIVIDUAL_SERVER: &str = include_str!(
-    "../../docs/interfaces/org.astarte-platform.rust.get-started.IndividualServer.json"
-);
-const PROPERTY_DEVICE: &str =
-    include_str!("../../docs/interfaces/org.astarte-platform.rust.get-started.Property.json");
-
-const OBJECT_UNIQ_STORED: &str = include_str!(
-    "../retention/interfaces/org.astarte-platform.rust.examples.individual-datastream.StoredUniqDeviceObject.json"
-);
-
-/// Used to receive the IndividualDevice data.
+/// Used to receive the IndividualServer data.
 ///
 /// This need to be an enum because we deserialize each endpoint in it's own variables
-#[derive(Debug, FromEvent)]
-#[from_event(
-    interface = "org.astarte-platform.rust.get-started.IndividualServer",
-    aggregation = "individual"
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "../../docs/interfaces/org.astarte-platform.rust.get-started.IndividualServer.json"
 )]
 enum ServerIndividual {
     #[mapping(endpoint = "/%{id}/data")]
-    Double(f64),
+    Double {
+        #[mapping(param)]
+        id: String,
+        value: f64,
+    },
 }
+
+/// Individual device interface
+#[derive(AstarteInterface)]
+#[astarte_interface(
+    path = "../../docs/interfaces/org.astarte-platform.rust.get-started.IndividualDevice.json"
+)]
+struct IndividualDevice;
+
+/// Device property interface
+#[derive(AstarteInterface)]
+#[astarte_interface(
+    path = "../../docs/interfaces/org.astarte-platform.rust.get-started.Property.json"
+)]
+struct PropertyDevice;
 
 async fn init() -> eyre::Result<(
     DeviceClient<Grpc, GrpcStore<SqliteStore>>,
@@ -85,11 +86,11 @@ async fn init() -> eyre::Result<(
     let (client, connection) = DeviceBuilder::new()
         .writable_dir(STORE_DIRECTORY)
         .store(store)
-        .interface_str(AGGREGATED_DEVICE)?
-        .interface_str(INDIVIDUAL_DEVICE)?
-        .interface_str(INDIVIDUAL_SERVER)?
-        .interface_str(PROPERTY_DEVICE)?
-        .interface_str(OBJECT_UNIQ_STORED)?
+        .interface(AggregatedDevice::interface())?
+        .interface(IndividualDevice::interface())?
+        .interface(ServerIndividual::interface())?
+        .interface(PropertyDevice::interface())?
+        .interface(StoredObjectDatastream::interface())?
         .connection(grpc_config)
         .build()
         .await?;
@@ -111,17 +112,8 @@ where
         };
 
         match event.interface.as_str() {
-            "org.astarte-platform.rust.get-started.IndividualServer" => {
-                // parse the path to extract the id part
-                // e.g. '/42/data' will strip the '/' and '/data' to return '42'
-                let id = event
-                    .path
-                    .strip_prefix("/")
-                    .and_then(|s| s.strip_suffix("/data"))
-                    .ok_or_eyre("couldn't get endpoint id parameter")?
-                    .to_string();
-
-                let ServerIndividual::Double(value) = ServerIndividual::from_event(event)?;
+            ServerIndividual::INTERFACE_NAME => {
+                let ServerIndividual::Double { id, value } = ServerIndividual::from_event(event)?;
 
                 info!(id, value, "received new datastream on IndividualServer");
             }
@@ -135,15 +127,20 @@ where
 }
 
 /// Aggregated object
-#[derive(Debug, IntoAstarteObject)]
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "../../docs/interfaces/org.astarte-platform.rust.get-started.Aggregated.json"
+)]
 struct AggregatedDevice {
-    #[astarte_object(fallible)]
-    double_endpoint: f64,
+    double_endpoint: Double,
     string_endpoint: String,
 }
 
 /// Stored object datastream
-#[derive(Debug, Clone, IntoAstarteObject)]
+#[derive(Debug, Clone, AstarteInterface)]
+#[astarte_interface(
+    path = "../retention/interfaces/org.astarte-platform.rust.examples.individual-datastream.StoredUniqDeviceObject.json"
+)]
 struct StoredObjectDatastream {
     longinteger: i64,
     boolean: bool,
@@ -169,48 +166,29 @@ where
     loop {
         // Publish on the IndividualDevice
         // NOTE errors are inspected but not bubbled up to handle a sudden disconnection of the message hub
-        let _ = client
-            .send_individual(
-                "org.astarte-platform.rust.get-started.IndividualDevice",
-                "/double_endpoint",
-                42.6.try_into()?,
-            )
+        let _ = IndividualDevice::send_double_endpoint(&client, Double::try_from(42.6)?)
             .await
             .inspect_err(|e| error!(error = e.to_string(), "error while sending individual"));
 
         let stored_object = StoredObjectDatastream::new(2i64.pow(32), false);
-        let stored_object = AstarteObject::try_from(stored_object)?;
         // NOTE errors are inspected but not bubbled up to handle a sudden disconnection of the message hub
-        let _ = client
-            .send_object(
-                "org.astarte-platform.rust.examples.individual-datastream.StoredUniqDeviceObject",
-                "/endpoint",
-                stored_object,
-            )
+        let _ = stored_object
+            .send(&client)
             .await
             .inspect_err(|e| error!(error = e.to_string(), "error while sending object"));
-        // Publish on the Aggregaed
+        // Publish on the Aggregated
         let obj_data = AggregatedDevice {
-            double_endpoint: 42.0,
+            double_endpoint: Double::try_from(42.0)?,
             string_endpoint: "Sensor 1".to_string(),
         };
         // NOTE errors are inspected but not bubbled up to handle a sudden disconnection of the message hub
-        let _ = client
-            .send_object(
-                "org.astarte-platform.rust.get-started.Aggregated",
-                "/group_data",
-                obj_data.try_into()?,
-            )
+        let _ = obj_data
+            .send(&client)
             .await
             .inspect_err(|e| error!(error = e.to_string(), "error while sending object"));
         // Set the Property
         // NOTE errors are inspected but not bubbled up to handle a sudden disconnection of the message hub
-        let _ = client
-            .set_property(
-                "org.astarte-platform.rust.get-started.Property",
-                "/double_endpoint",
-                42.0.try_into()?,
-            )
+        let _ = PropertyDevice::set_double_endpoint(&client, Double::try_from(42.0)?)
             .await
             .inspect_err(|e| error!(error = e.to_string(), "error while setting property"));
 

@@ -34,6 +34,9 @@
 
 pub mod _docs;
 
+#[doc(hidden)]
+#[path = "macro_support.rs"]
+pub mod __macro_support;
 pub mod aggregate;
 pub mod builder;
 pub mod client;
@@ -74,7 +77,237 @@ pub type Timestamp = jiff::Timestamp;
 
 #[cfg(feature = "derive")]
 #[cfg_attr(astarte_device_sdk_docsrs, doc(cfg(feature = "derive")))]
-pub use astarte_device_sdk_derive::*;
+pub use astarte_device_sdk_derive::{FromEvent, IntoAstarteObject};
+
+/// Derives type-checked Astarte interface bindings directly from an interface JSON definition.
+///
+/// See [`astarte_device_sdk_derive::AstarteInterface`] for full attribute documentation.
+///
+/// # Compile-time Validation Guarantees
+///
+/// Missing mapping field on a device-owned object struct:
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Obj",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "datastream", "aggregation": "object", "ownership": "device",
+///     "mappings": [
+///         { "endpoint": "/%{id}/a", "type": "integer" },
+///         { "endpoint": "/%{id}/b", "type": "boolean" }
+///     ]
+/// }"#)]
+/// struct Obj { a: i32 }
+/// ```
+///
+/// Extra/unknown field on a device-owned object struct:
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Obj",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "datastream", "aggregation": "object", "ownership": "device",
+///     "mappings": [{ "endpoint": "/%{id}/a", "type": "integer" }]
+/// }"#)]
+/// struct Obj { a: i32, extra: bool }
+/// ```
+///
+/// Wrong field type on a device-owned object struct (`String` instead of `i32`):
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Obj",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "datastream", "aggregation": "object", "ownership": "device",
+///     "mappings": [{ "endpoint": "/%{id}/a", "type": "integer" }]
+/// }"#)]
+/// struct Obj { a: String }
+/// ```
+///
+/// Using raw `f64` instead of [`Double`](crate::types::Double) on a device-owned object struct:
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Obj",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "datastream", "aggregation": "object", "ownership": "device",
+///     "mappings": [{ "endpoint": "/%{id}/a", "type": "double" }]
+/// }"#)]
+/// struct Obj { a: f64 }
+/// ```
+///
+/// Using `Option<T>` for a `required: true` mapping on a device-owned object struct:
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Obj",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "datastream", "aggregation": "object", "ownership": "device",
+///     "mappings": [{ "endpoint": "/%{id}/a", "type": "integer", "required": true }]
+/// }"#)]
+/// struct Obj { a: Option<i32> }
+/// ```
+///
+/// Using bare `T` for a `required: false` mapping on a server-owned object without `#[mapping(required)]`:
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Obj",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "datastream", "aggregation": "object", "ownership": "server",
+///     "mappings": [{ "endpoint": "/%{id}/a", "type": "integer" }]
+/// }"#)]
+/// struct Obj { a: i32 }
+/// ```
+///
+/// Non-exhaustive enum on a server-owned individual datastream:
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Ind",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "datastream", "ownership": "server",
+///     "mappings": [
+///         { "endpoint": "/a", "type": "integer" },
+///         { "endpoint": "/b", "type": "boolean" }
+///     ]
+/// }"#)]
+/// enum Ind {
+///     #[mapping(endpoint = "/a")]
+///     A(i32),
+/// }
+/// ```
+///
+/// Bare `T` on an `allow_unset: true` server-owned property variant:
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Props",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "properties", "ownership": "server",
+///     "mappings": [{ "endpoint": "/a", "type": "integer", "allow_unset": true }]
+/// }"#)]
+/// enum Props {
+///     #[mapping(endpoint = "/a")]
+///     A(i32),
+/// }
+/// ```
+///
+/// `Option<T>` on an `allow_unset: false` server-owned property variant:
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Props",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "properties", "ownership": "server",
+///     "mappings": [{ "endpoint": "/a", "type": "integer", "allow_unset": false }]
+/// }"#)]
+/// enum Props {
+///     #[mapping(endpoint = "/a")]
+///     A(Option<i32>),
+/// }
+/// ```
+///
+/// Unknown `#[mapping(param = "...")]`:
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Ind",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "datastream", "ownership": "server",
+///     "mappings": [{ "endpoint": "/%{sensor_id}/a", "type": "integer" }]
+/// }"#)]
+/// enum Ind {
+///     #[mapping(endpoint = "/%{sensor_id}/a")]
+///     A {
+///         #[mapping(param = "nonexistent")]
+///         id: String,
+///         val: i32,
+///     },
+/// }
+/// ```
+///
+/// Non-empty struct for device-owned individual datastream:
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Ind",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "datastream", "ownership": "device",
+///     "mappings": [{ "endpoint": "/a", "type": "integer" }]
+/// }"#)]
+/// struct Ind { field: i32 }
+/// ```
+///
+/// Calling `unset_*` on a `allow_unset: false` device property:
+/// ```compile_fail
+/// use astarte_device_sdk::{AstarteInterface, Client};
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Props",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "properties", "ownership": "device",
+///     "mappings": [{ "endpoint": "/a", "type": "integer", "allow_unset": false }]
+/// }"#)]
+/// struct Props;
+///
+/// async fn call_unset(client: &impl Client) {
+///     let _ = Props::unset_a(client).await;
+/// }
+/// ```
+///
+/// Mismatched `timestamp` argument when `explicit_timestamp` is `false`:
+/// ```compile_fail
+/// use astarte_device_sdk::{AstarteInterface, Client, Timestamp};
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(json = r#"{
+///     "interface_name": "com.example.Ind",
+///     "version_major": 0, "version_minor": 1,
+///     "type": "datastream", "ownership": "device",
+///     "mappings": [{ "endpoint": "/a", "type": "integer", "explicit_timestamp": false }]
+/// }"#)]
+/// struct Ind;
+///
+/// async fn call_send(client: &impl Client) {
+///     let _ = Ind::send_a(client, 1, Timestamp::now()).await;
+/// }
+/// ```
+///
+/// Invalid JSON or nonexistent interface file path:
+/// ```compile_fail
+/// use astarte_device_sdk::AstarteInterface;
+///
+/// #[derive(AstarteInterface)]
+/// #[astarte_interface(path = "does/not/exist.json")]
+/// struct Missing;
+/// ```
+#[cfg(feature = "derive")]
+#[cfg_attr(astarte_device_sdk_docsrs, doc(cfg(feature = "derive")))]
+pub use astarte_device_sdk_derive::AstarteInterface;
 
 #[cfg(test)]
 mod test {

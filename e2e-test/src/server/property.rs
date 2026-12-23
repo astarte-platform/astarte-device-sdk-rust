@@ -16,119 +16,323 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::HashMap;
 use std::time::Duration;
 
-use astarte_device_sdk::prelude::PropAccess;
-use astarte_device_sdk::{AstarteData, Client, DeviceEvent, Value};
-use eyre::{OptionExt, bail, ensure};
-use tracing::info;
+use astarte_device_sdk::types::{AstarteData, Double};
+use astarte_device_sdk::{AstarteInterface, Client, FromEvent};
+use eyre::{OptionExt, ensure};
+use jiff::Timestamp;
+use tracing::{info, instrument};
 
 use crate::AstarteClient;
 use crate::api::ApiClient;
-use crate::data::{InterfaceData, all_type_data};
+use crate::data::{AllTypesData, OVERFLOW_LONG};
 
-#[derive(Debug)]
-struct ServerProperty {}
-
-impl InterfaceData for ServerProperty {
-    fn interface() -> String {
-        "org.astarte-platform.rust.e2etest.ServerProperty".to_string()
-    }
-
-    fn data() -> eyre::Result<HashMap<String, AstarteData>> {
-        let data = all_type_data().map(|(path, value)| (format!("/sensor_1/{path}"), value));
-
-        Ok(HashMap::from_iter(data))
-    }
+#[derive(Debug, PartialEq, AstarteInterface)]
+#[astarte_interface(
+    path = "../../interfaces/additional/org.astarte-platform.rust.e2etest.ServerProperty.json"
+)]
+pub(crate) enum ServerProperty {
+    #[mapping(endpoint = "/%{sensor_id}/double_endpoint")]
+    Double {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<Double>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/integer_endpoint")]
+    Integer {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<i32>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/boolean_endpoint")]
+    Boolean {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<bool>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/longinteger_endpoint")]
+    LongInteger {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<i64>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/string_endpoint")]
+    String {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<String>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/binaryblob_endpoint")]
+    BinaryBlob {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<Vec<u8>>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/datetime_endpoint")]
+    DateTime {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<Timestamp>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/doublearray_endpoint")]
+    DoubleArray {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<Vec<Double>>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/integerarray_endpoint")]
+    IntegerArray {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<Vec<i32>>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/booleanarray_endpoint")]
+    BooleanArray {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<Vec<bool>>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/longintegerarray_endpoint")]
+    LongIntegerArray {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<Vec<i64>>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/stringarray_endpoint")]
+    StringArray {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<Vec<String>>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/binaryblobarray_endpoint")]
+    BinaryBlobArray {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<Vec<Vec<u8>>>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/datetimearray_endpoint")]
+    DateTimeArray {
+        #[mapping(param)]
+        sensor_id: String,
+        value: Option<Vec<Timestamp>>,
+    },
 }
 
-/// Send a value with a long integer > 2^53 + 1
-#[derive(Debug)]
-struct ServerDatastreamOverflow {}
+macro_rules! check_server_prop_endpoint {
+    (
+        $api:expr,
+        $client:expr,
+        $sensor:literal,
+        $endpoint_name:literal,
+        $variant:ident,
+        $get_fn:ident,
+        $val:expr
+    ) => {{
+        let val = $val;
+        let expected_path = concat!("/", $sensor, "/", $endpoint_name);
+        let astarte_val = AstarteData::from(val.clone());
 
-impl InterfaceData for ServerDatastreamOverflow {
-    fn interface() -> String {
-        "org.astarte-platform.rust.e2etest.ServerProperty".to_string()
-    }
-
-    fn data() -> eyre::Result<HashMap<String, AstarteData>> {
-        let mut data = HashMap::with_capacity(2);
-
-        data.insert(
-            "/overflow/longinteger_endpoint".to_string(),
-            AstarteData::LongInteger(2i64.pow(55)),
-        );
-        data.insert(
-            "/overflow/longintegerarray_endpoint".to_string(),
-            AstarteData::LongIntegerArray(vec![2i64.pow(55); 4]),
-        );
-
-        Ok(data)
-    }
-}
-
-async fn validate<T>(api: &ApiClient, client: &AstarteClient) -> eyre::Result<()>
-where
-    T: InterfaceData,
-{
-    let data_interface = T::interface();
-    let data = T::data()?;
-
-    for (data_path, exp) in data {
-        api.send_individual(&data_interface, &data_path, &exp)
+        $api.send_individual(ServerProperty::INTERFACE_NAME, expected_path, &astarte_val)
             .await?;
 
-        let DeviceEvent {
-            interface,
-            path,
-            data,
-        } = tokio::time::timeout(Duration::from_secs(2), client.recv_data())
+        let event = tokio::time::timeout(Duration::from_secs(2), $client.recv_data())
             .await?
             .ok_or_eyre("disconnected")?;
+        ensure!(event.interface == ServerProperty::INTERFACE_NAME);
+        ensure!(event.path == expected_path);
 
-        ensure!(interface == data_interface);
-        ensure!(path == data_path);
+        let parsed = ServerProperty::from_event(event)?;
+        ensure!(
+            parsed
+                == ServerProperty::$variant {
+                    sensor_id: $sensor.to_string(),
+                    value: Some(val.clone()),
+                }
+        );
 
-        let value = data
-            .as_property()
-            .ok_or_eyre("received invalid data type")?;
+        let prop = ServerProperty::$get_fn($client, $sensor).await?;
+        ensure!(prop == Some(val));
 
-        ensure!(*value == Some(exp.clone()));
+        $api.unset(ServerProperty::INTERFACE_NAME, expected_path)
+            .await?;
 
-        let prop = client
-            .property(&data_interface, &data_path)
-            .await?
-            .ok_or_eyre("missing server property")?;
-
-        ensure!(prop == exp);
-
-        api.unset(&data_interface, &data_path).await?;
-
-        let DeviceEvent {
-            interface,
-            path,
-            data,
-        } = tokio::time::timeout(Duration::from_secs(2), client.recv_data())
+        let event = tokio::time::timeout(Duration::from_secs(2), $client.recv_data())
             .await?
             .ok_or_eyre("disconnected")?;
+        ensure!(event.interface == ServerProperty::INTERFACE_NAME);
+        ensure!(event.path == expected_path);
 
-        ensure!(interface == data_interface);
-        ensure!(path == data_path);
+        let parsed = ServerProperty::from_event(event)?;
+        ensure!(
+            parsed
+                == ServerProperty::$variant {
+                    sensor_id: $sensor.to_string(),
+                    value: None,
+                }
+        );
 
-        let Value::Property(None) = data else {
-            bail!("prop was not unset")
-        };
+        let prop = ServerProperty::$get_fn($client, $sensor).await?;
+        ensure!(prop.is_none());
 
-        info!(interface, path, "validated")
-    }
-
-    Ok(())
+        info!(
+            interface = ServerProperty::INTERFACE_NAME,
+            path = expected_path,
+            "validated"
+        );
+    }};
 }
 
+#[instrument(skip_all)]
 pub(crate) async fn check(api: &ApiClient, client: &AstarteClient) -> eyre::Result<()> {
-    validate::<ServerProperty>(api, client).await?;
-    validate::<ServerDatastreamOverflow>(api, client).await?;
+    let sample = AllTypesData::sample();
+
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "double_endpoint",
+        Double,
+        get_double_endpoint,
+        sample.double_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "integer_endpoint",
+        Integer,
+        get_integer_endpoint,
+        sample.integer_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "boolean_endpoint",
+        Boolean,
+        get_boolean_endpoint,
+        sample.boolean_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "longinteger_endpoint",
+        LongInteger,
+        get_longinteger_endpoint,
+        sample.longinteger_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "string_endpoint",
+        String,
+        get_string_endpoint,
+        sample.string_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "binaryblob_endpoint",
+        BinaryBlob,
+        get_binaryblob_endpoint,
+        sample.binaryblob_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "datetime_endpoint",
+        DateTime,
+        get_datetime_endpoint,
+        sample.datetime_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "doublearray_endpoint",
+        DoubleArray,
+        get_doublearray_endpoint,
+        sample.doublearray_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "integerarray_endpoint",
+        IntegerArray,
+        get_integerarray_endpoint,
+        sample.integerarray_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "booleanarray_endpoint",
+        BooleanArray,
+        get_booleanarray_endpoint,
+        sample.booleanarray_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "longintegerarray_endpoint",
+        LongIntegerArray,
+        get_longintegerarray_endpoint,
+        sample.longintegerarray_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "stringarray_endpoint",
+        StringArray,
+        get_stringarray_endpoint,
+        sample.stringarray_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "binaryblobarray_endpoint",
+        BinaryBlobArray,
+        get_binaryblobarray_endpoint,
+        sample.binaryblobarray_endpoint
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "sensor_1",
+        "datetimearray_endpoint",
+        DateTimeArray,
+        get_datetimearray_endpoint,
+        sample.datetimearray_endpoint
+    );
+
+    // Overflow (> 2^53 + 1)
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "overflow",
+        "longinteger_endpoint",
+        LongInteger,
+        get_longinteger_endpoint,
+        OVERFLOW_LONG
+    );
+    check_server_prop_endpoint!(
+        api,
+        client,
+        "overflow",
+        "longintegerarray_endpoint",
+        LongIntegerArray,
+        get_longintegerarray_endpoint,
+        vec![OVERFLOW_LONG; 4]
+    );
 
     Ok(())
 }

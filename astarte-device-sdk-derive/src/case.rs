@@ -6,7 +6,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
 //
-//    http://www.apache.org/licenses/LICENSE-2.0
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
@@ -19,6 +19,7 @@
 use std::fmt::Debug;
 
 use darling::FromMeta;
+use proc_macro2::Span;
 
 /// The different possible ways to change case of fields in a struct.
 #[derive(Debug, Copy, Clone, PartialEq, FromMeta)]
@@ -86,6 +87,55 @@ impl RenameRule {
     }
 }
 
+/// Converts `camelCase`, `PascalCase`, `snake_case`, or `kebab-case` into `snake_case`.
+pub fn to_snake_case(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let chars: Vec<char> = input.chars().collect();
+
+    for (idx, &ch) in chars.iter().enumerate() {
+        if ch == '-' || ch == '_' {
+            if !out.is_empty() && !out.ends_with('_') {
+                out.push('_');
+            }
+            continue;
+        }
+
+        if ch.is_ascii_uppercase() {
+            let prev_is_lower_or_digit =
+                idx > 0 && (chars[idx - 1].is_ascii_lowercase() || chars[idx - 1].is_ascii_digit());
+            let next_is_lower = idx + 1 < chars.len() && chars[idx + 1].is_ascii_lowercase();
+            let prev_is_upper = idx > 0 && chars[idx - 1].is_ascii_uppercase();
+
+            if !out.is_empty()
+                && !out.ends_with('_')
+                && (prev_is_lower_or_digit || (prev_is_upper && next_is_lower))
+            {
+                out.push('_');
+            }
+
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+
+    out
+}
+
+/// Creates a valid [`syn::Ident`] from `name`, using raw identifiers for keywords and suffixing
+/// un-rawable Rust keywords (`self`, `Self`, `crate`, `super`).
+pub fn make_ident(name: &str, span: Span) -> syn::Ident {
+    if matches!(name, "self" | "Self" | "crate" | "super") {
+        return syn::Ident::new(&format!("{name}_param"), span);
+    }
+
+    if syn::parse_str::<syn::Ident>(name).is_ok() {
+        syn::Ident::new(name, span)
+    } else {
+        syn::Ident::new_raw(name, span)
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -122,5 +172,26 @@ mod test {
                 screaming_kebab
             );
         }
+    }
+
+    #[test]
+    fn snake_case_conversion() {
+        assert_eq!(to_snake_case("samplingPeriod"), "sampling_period");
+        assert_eq!(to_snake_case("SamplingPeriod"), "sampling_period");
+        assert_eq!(to_snake_case("HTTPStatus"), "http_status");
+        assert_eq!(to_snake_case("getURL"), "get_url");
+        assert_eq!(to_snake_case("os2Version"), "os2_version");
+        assert_eq!(to_snake_case("endpoint1"), "endpoint1");
+        assert_eq!(to_snake_case("double_endpoint"), "double_endpoint");
+        assert_eq!(to_snake_case("kebab-case"), "kebab_case");
+    }
+
+    #[test]
+    fn ident_creation() {
+        let span = Span::call_site();
+        assert_eq!(make_ident("sensor_id", span).to_string(), "sensor_id");
+        assert_eq!(make_ident("type", span).to_string(), "r#type");
+        assert_eq!(make_ident("self", span).to_string(), "self_param");
+        assert_eq!(make_ident("crate", span).to_string(), "crate_param");
     }
 }
