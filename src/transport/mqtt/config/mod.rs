@@ -288,10 +288,12 @@ impl ConnectionConfig for Mqtt {
 
     type Encoder = MqttEncoder;
 
+    type ClientCtx = ();
+
     async fn configure<S>(
         &mut self,
         state: SharedState<S>,
-    ) -> Result<BuildConfig<S, Self::Encoder>, AstarteError>
+    ) -> Result<BuildConfig<S, Self::Encoder, Self::ClientCtx>, AstarteError>
     where
         S: StoreCapabilities,
     {
@@ -303,6 +305,7 @@ impl ConnectionConfig for Mqtt {
         Ok(BuildConfig {
             state,
             encoder: MqttEncoder {},
+            client_ctx: (),
         })
     }
 

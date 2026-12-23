@@ -218,6 +218,37 @@ where
     }
 }
 
+/// Query and monitor the Message Hub's Astarte connection status.
+async fn monitor_hub_connection<S>(mut client: DeviceClient<Grpc, S>) -> eyre::Result<()>
+where
+    S: StoreCapabilities,
+{
+    client.wait_for_status(|s| s.is_online()).await?;
+
+    match client.is_hub_registered().await {
+        Ok(registered) => info!(registered, "Message Hub Astarte registration status"),
+        Err(error) => error!(%error, "failed to query Message Hub registration status"),
+    }
+
+    match client.is_hub_connected().await {
+        Ok(connected) => info!(connected, "Message Hub Astarte connected status"),
+        Err(error) => error!(%error, "failed to query Message Hub connected status"),
+    }
+
+    match client.get_hub_connection_state().await {
+        Ok(state) => info!(%state, "Message Hub Astarte connection state"),
+        Err(error) => error!(%error, "failed to query Message Hub connection state"),
+    }
+
+    info!(status = %client.hub_status(), "cached Message Hub connection status");
+
+    while let Some(event) = client.recv_hub_connection().await {
+        info!(%event, "Message Hub connection event");
+    }
+
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> eyre::Result<()> {
     color_eyre::install()?;
@@ -237,6 +268,9 @@ async fn main() -> eyre::Result<()> {
 
     // receive events from the MessageHub
     tasks.spawn(receive_data(client.clone()));
+
+    // query and monitor the MessageHub Astarte connection state
+    tasks.spawn(monitor_hub_connection(client.clone()));
 
     // send data to the MessageHub
     tasks.spawn(send_data(client));

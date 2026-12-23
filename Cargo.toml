@@ -258,3 +258,11 @@ uuid = "1.1.2"
 webpki-roots = "1.0.0"
 x509-parser = "0.18.0"
 zeroize = "1.8.1"
+
+[patch.crates-io.astarte-message-hub-proto]
+git = "https://github.com/astarte-platform/astarte-message-hub.git"
+rev = "8ad296e809cc482dea38a8763de59201e60199d6"
+
+[patch.crates-io.astarte-message-hub-proto-mock]
+git = "https://github.com/astarte-platform/astarte-message-hub.git"
+rev = "8ad296e809cc482dea38a8763de59201e60199d6"

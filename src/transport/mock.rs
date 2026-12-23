@@ -44,12 +44,13 @@ mock! {
         type Connection = MockCon;
         type Client = MockSender;
         type Encoder = MockEncoder;
+        type ClientCtx = ();
 
 
         async fn configure<S>(
             &mut self,
             config: SharedState<S>,
-        ) ->  Result<BuildConfig<S, MockEncoder>, AstarteError>
+        ) ->  Result<BuildConfig<S, MockEncoder, ()>, AstarteError>
         where
             S: StoreCapabilities;
 
