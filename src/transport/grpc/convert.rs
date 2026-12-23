@@ -32,11 +32,13 @@ use astarte_message_hub_proto::astarte_data::AstarteData as ProtoData;
 use astarte_message_hub_proto::astarte_message::Payload as ProtoPayload;
 use astarte_message_hub_proto::{
     AstarteData as ProtoDataWrapper, AstarteDatastreamIndividual, AstarteDatastreamObject,
-    AstartePropertyIndividual, prost_types,
+    AstartePropertyIndividual, ConnectionEvent as ProtoConnectionEvent,
+    ConnectionState as ProtoConnectionState, prost_types,
 };
-use tracing::error;
+use tracing::{error, warn};
 
 use crate::aggregate::AstarteObject;
+use crate::event::{ConnectionEvent, DeviceStatus};
 use crate::store::{OptStoredProp, StoredProp, UpdatedAt};
 use crate::types::AstarteData;
 use crate::types::{Double, TypeError};
@@ -328,6 +330,45 @@ pub(crate) fn try_from_property(
     property: AstartePropertyIndividual,
 ) -> Result<Option<AstarteData>, Error<MessageHubProtoError>> {
     property.data.map(AstarteData::try_from).transpose()
+}
+
+impl From<ProtoConnectionState> for DeviceStatus {
+    fn from(value: ProtoConnectionState) -> Self {
+        match value {
+            ProtoConnectionState::Unspecified => {
+                warn!("received unspecified connection state from Message Hub");
+                DeviceStatus::Unknown
+            }
+            ProtoConnectionState::Idle => DeviceStatus::Idle,
+            ProtoConnectionState::Unregistered => DeviceStatus::Unregistered,
+            ProtoConnectionState::Registered => DeviceStatus::Registered,
+            ProtoConnectionState::Connecting => DeviceStatus::Connecting,
+            ProtoConnectionState::Connected => DeviceStatus::Connected,
+            ProtoConnectionState::Disconnected => DeviceStatus::Disconnected,
+            ProtoConnectionState::Unknown => DeviceStatus::Unknown,
+        }
+    }
+}
+
+/// Converts a raw protobuf `ConnectionState` `i32` into [`DeviceStatus`].
+pub(crate) fn convert_connection_state(state: i32) -> DeviceStatus {
+    match ProtoConnectionState::try_from(state) {
+        Ok(state) => DeviceStatus::from(state),
+        Err(error) => {
+            warn!(
+                %error,
+                state,
+                "received unknown connection state enum value from Message Hub"
+            );
+            DeviceStatus::Unknown
+        }
+    }
+}
+
+impl From<ProtoConnectionEvent> for ConnectionEvent {
+    fn from(value: ProtoConnectionEvent) -> Self {
+        Self::new(convert_connection_state(value.state))
+    }
 }
 
 #[cfg(test)]
@@ -636,6 +677,40 @@ pub(crate) mod test {
                 )
                 .count(),
             2
+        );
+    }
+
+    #[rstest]
+    #[case(ProtoConnectionState::Unspecified, DeviceStatus::Unknown)]
+    #[case(ProtoConnectionState::Idle, DeviceStatus::Idle)]
+    #[case(ProtoConnectionState::Unregistered, DeviceStatus::Unregistered)]
+    #[case(ProtoConnectionState::Registered, DeviceStatus::Registered)]
+    #[case(ProtoConnectionState::Connecting, DeviceStatus::Connecting)]
+    #[case(ProtoConnectionState::Connected, DeviceStatus::Connected)]
+    #[case(ProtoConnectionState::Disconnected, DeviceStatus::Disconnected)]
+    #[case(ProtoConnectionState::Unknown, DeviceStatus::Unknown)]
+    fn convert_proto_connection_state_variants(
+        #[case] proto: ProtoConnectionState,
+        #[case] expected: DeviceStatus,
+    ) {
+        assert_eq!(DeviceStatus::from(proto), expected);
+        assert_eq!(convert_connection_state(proto as i32), expected);
+        assert_eq!(
+            ConnectionEvent::from(ProtoConnectionEvent {
+                state: proto as i32
+            }),
+            ConnectionEvent::new(expected)
+        );
+    }
+
+    #[rstest]
+    #[case(-1)]
+    #[case(99)]
+    fn convert_unknown_i32_connection_state_to_unknown(#[case] raw: i32) {
+        assert_eq!(convert_connection_state(raw), DeviceStatus::Unknown);
+        assert_eq!(
+            ConnectionEvent::from(ProtoConnectionEvent { state: raw }),
+            ConnectionEvent::new(DeviceStatus::Unknown)
         );
     }
 }

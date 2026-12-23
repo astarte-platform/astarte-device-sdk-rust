@@ -23,6 +23,9 @@
 pub mod device {
     pub use crate::FromEvent;
     pub use crate::client::Client;
+    #[cfg(feature = "message-hub")]
+    #[cfg_attr(astarte_device_sdk_docsrs, doc(cfg(feature = "message-hub")))]
+    pub use crate::client::message_hub::QueryMessageHub;
     pub use crate::connection::Connection;
     pub use crate::introspection::DeviceIntrospection;
 }

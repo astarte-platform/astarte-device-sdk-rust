@@ -24,6 +24,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -312,8 +313,7 @@ dependencies = [
 [[package]]
 name = "astarte-message-hub-proto"
 version = "0.12.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b67e3ac8de7e5804edf4e929fedd6e01141fd4168b5c1a91b83e26a5c8ea484"
+source = "git+https://github.com/astarte-platform/astarte-message-hub.git?rev=8ad296e809cc482dea38a8763de59201e60199d6#8ad296e809cc482dea38a8763de59201e60199d6"
 dependencies = [
  "chrono",
  "prost",
@@ -325,8 +325,7 @@ dependencies = [
 [[package]]
 name = "astarte-message-hub-proto-mock"
 version = "0.12.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84689be0b576a70de295dca87bf7f028a471438dae2b87822597fed425e090e2"
+source = "git+https://github.com/astarte-platform/astarte-message-hub.git?rev=8ad296e809cc482dea38a8763de59201e60199d6#8ad296e809cc482dea38a8763de59201e60199d6"
 dependencies = [
  "astarte-message-hub-proto",
  "mockall",
@@ -524,7 +523,7 @@ dependencies = [
  "bitflags",
  "cexpr",
  "clang-sys",
- "itertools 0.13.0",
+ "itertools",
  "log",
  "prettyplease 0.2.37",
  "proc-macro2",
@@ -1847,15 +1846,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "itertools"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
-dependencies = [
- "either",
-]
-
-[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2582,7 +2572,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
 dependencies = [
  "anyhow",
- "itertools 0.15.0",
+ "itertools",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -3385,7 +3375,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

@@ -24,6 +24,7 @@
 
 use std::borrow::Borrow;
 use std::ops::ControlFlow;
+use std::sync::Arc;
 
 use astarte_device_error::{Error, ResultExt, WrapError};
 use astarte_interfaces::schema::{Aggregation, InterfaceType};
@@ -44,7 +45,8 @@ use astarte_message_hub_proto::{
 use bytes::Bytes;
 use jiff::Timestamp;
 use sync_wrapper::SyncWrapper;
-use tracing::{error, trace, warn};
+use tokio::sync::Mutex;
+use tracing::{debug, error, trace, warn};
 use uuid::Uuid;
 
 use self::convert::{try_from_individual, try_from_object, try_from_property};
@@ -58,6 +60,7 @@ use crate::aggregate::AstarteObject;
 use crate::builder::{BuildConfig, ConnectionConfig};
 use crate::connection::incoming::ctx::ConnectionCtx;
 use crate::error::{AstarteError, ErrorKind, InterfaceError, Report};
+use crate::event::{ConnectionEvent, DeviceStatus};
 use crate::interfaces::MappingRef;
 use crate::interfaces::{self, Interfaces};
 use crate::retention::{PublishInfo, RetentionId, StoredRetention};
@@ -88,7 +91,14 @@ cfg_if::cfg_if! {
     }
 }
 
-type MsgHubClient = MessageHubClient<InterceptedService<Channel, NodeIdInterceptor>>;
+pub(crate) type MsgHubClient = MessageHubClient<InterceptedService<Channel, NodeIdInterceptor>>;
+
+/// Transport-specific context held by [`DeviceClient`](crate::DeviceClient) when using [`Grpc`].
+#[derive(Debug, Clone)]
+pub struct GrpcClientCtx {
+    pub(crate) client: Arc<Mutex<MsgHubClient>>,
+    pub(crate) hub_status: tokio::sync::watch::Receiver<ConnectionEvent>,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NodeIdInterceptor(Uuid);
@@ -507,14 +517,23 @@ pub struct GrpcConnection {
     uuid: Uuid,
     client: MsgHubClient,
     stream: Option<SyncWrapper<Streaming<MessageHubEvent>>>,
+    connection_events: bool,
+    hub_status: Arc<tokio::sync::watch::Sender<ConnectionEvent>>,
 }
 
 impl GrpcConnection {
-    pub(crate) fn new_disconnected(uuid: Uuid, client: MsgHubClient) -> Self {
+    pub(crate) fn new_disconnected(
+        uuid: Uuid,
+        client: MsgHubClient,
+        connection_events: bool,
+        hub_status: Arc<tokio::sync::watch::Sender<ConnectionEvent>>,
+    ) -> Self {
         Self {
             uuid,
             client,
             stream: None,
+            connection_events,
+            hub_status,
         }
     }
 
@@ -562,7 +581,8 @@ impl Transport for GrpcConnection {
     where
         S: StoreCapabilities,
     {
-        let data = NodeData::try_from(interfaces).map_kind(ErrorKind::Grpc)?;
+        let data = NodeData::try_from_iter(interfaces.iter(), self.connection_events)
+            .map_kind(ErrorKind::Grpc)?;
 
         match GrpcConnection::attach(&mut self.client, data).await {
             Ok(stream) => {
@@ -594,6 +614,22 @@ impl Transport for GrpcConnection {
                         Event::Message(msg) => msg,
                         Event::Error(err) => {
                             error!(%err, "server returned error");
+
+                            continue;
+                        }
+                        Event::Connection(event) => {
+                            let status = convert::convert_connection_state(event.state);
+
+                            self.hub_status.send_if_modified(|current| {
+                                if current.status() != status {
+                                    debug!(%status, "message hub connection status updated");
+                                    current.set_status(status);
+                                    true
+                                } else {
+                                    trace!(%status, "message hub connection status unchanged");
+                                    false
+                                }
+                            });
 
                             continue;
                         }
@@ -757,17 +793,26 @@ impl Encode for GrpcEncoder {
     }
 }
 
-/// Configuration for the mqtt connection
+/// Configuration for the gRPC connection.
 #[derive(Debug, Clone)]
 pub struct Grpc {
     uuid: Uuid,
     endpoint: Endpoint,
+    connection_events: bool,
+    hub_status_tx: Option<Arc<tokio::sync::watch::Sender<ConnectionEvent>>>,
 }
 
 impl Grpc {
     /// Create a new config.
+    ///
+    /// By default, subscribing to Message Hub connection events is enabled.
     pub const fn new(uuid: Uuid, endpoint: Endpoint) -> Self {
-        Self { uuid, endpoint }
+        Self {
+            uuid,
+            endpoint,
+            connection_events: true,
+            hub_status_tx: None,
+        }
     }
 
     /// Create a new config from node id and Message Hub endpoint.
@@ -776,6 +821,19 @@ impl Grpc {
             .wrap_err_msg(GrpcError::InvalidArgument, "for MessageHub URL")?;
 
         Ok(Self::new(uuid, endpoint))
+    }
+
+    /// Configure whether to subscribe to Message Hub connection events upon attaching.
+    #[must_use]
+    pub const fn with_connection_events(mut self, enabled: bool) -> Self {
+        self.connection_events = enabled;
+        self
+    }
+
+    /// Returns whether subscribing to Message Hub connection events is enabled.
+    #[must_use]
+    pub const fn connection_events(&self) -> bool {
+        self.connection_events
     }
 
     /// Returns a mutable reference to configure the endpoint.
@@ -792,11 +850,12 @@ impl ConnectionConfig for Grpc {
     type Connection = GrpcConnection;
     type Client = GrpcClient;
     type Encoder = GrpcEncoder;
+    type ClientCtx = GrpcClientCtx;
 
     async fn configure<S>(
         &mut self,
         state: SharedState<S>,
-    ) -> Result<BuildConfig<GrpcStore<S>, Self::Encoder>, AstarteError>
+    ) -> Result<BuildConfig<GrpcStore<S>, Self::Encoder, Self::ClientCtx>, AstarteError>
     where
         S: StoreCapabilities,
     {
@@ -804,7 +863,16 @@ impl ConnectionConfig for Grpc {
         let interceptor = NodeIdInterceptor::new(self.uuid);
         let client = MessageHubClient::with_interceptor(channel, interceptor);
 
-        let store = GrpcStore::new(client, state.store);
+        let store = GrpcStore::new(client.clone(), state.store);
+
+        let (hub_status_tx, hub_status_rx) =
+            tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Unknown));
+        self.hub_status_tx = Some(Arc::new(hub_status_tx));
+
+        let client_ctx = GrpcClientCtx {
+            client: Arc::new(Mutex::new(client)),
+            hub_status: hub_status_rx,
+        };
 
         let new_state = SharedState {
             config: state.config,
@@ -823,6 +891,7 @@ impl ConnectionConfig for Grpc {
         Ok(BuildConfig {
             state: new_state,
             encoder: GrpcEncoder {},
+            client_ctx,
         })
     }
 
@@ -844,8 +913,19 @@ impl ConnectionConfig for Grpc {
         let interceptor = NodeIdInterceptor::new(self.uuid);
         let client = MessageHubClient::with_interceptor(channel, interceptor);
 
+        let hub_status_tx = self.hub_status_tx.take().unwrap_or_else(|| {
+            let (tx, _rx) =
+                tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Unknown));
+            Arc::new(tx)
+        });
+
         let sender = GrpcClient::new(client.clone());
-        let connection = GrpcConnection::new_disconnected(self.uuid, client);
+        let connection = GrpcConnection::new_disconnected(
+            self.uuid,
+            client,
+            self.connection_events,
+            hub_status_tx,
+        );
 
         Ok(ControlFlow::Break((sender, connection)))
     }
@@ -858,7 +938,10 @@ struct NodeData {
 }
 
 impl NodeData {
-    fn try_from_iter<'a, I>(interfaces: I) -> Result<Self, Error<GrpcError>>
+    fn try_from_iter<'a, I>(
+        interfaces: I,
+        connection_events: bool,
+    ) -> Result<Self, Error<GrpcError>>
     where
         I: IntoIterator<Item = &'a Interface>,
     {
@@ -870,17 +953,10 @@ impl NodeData {
 
         let node = Node {
             interfaces_json: interfaces.into_iter().map(|i| i.to_string()).collect(),
+            connection_events,
         };
 
         Ok(Self { node })
-    }
-}
-
-impl<'a> TryFrom<&'a Interfaces> for NodeData {
-    type Error = Error<GrpcError>;
-
-    fn try_from(value: &'a Interfaces) -> Result<Self, Self::Error> {
-        Self::try_from_iter(value.iter())
     }
 }
 
@@ -1015,9 +1091,30 @@ mod test {
         message_hub_client_tx: MsgHubClient,
         message_hub_client_rx: MsgHubClient,
     ) -> Result<(GrpcClient, GrpcConnection), Box<dyn std::error::Error>> {
-        let client = GrpcClient::new(message_hub_client_tx);
-        let connection = GrpcConnection::new_disconnected(ID, message_hub_client_rx);
+        let (client, connection, _hub_status_rx) =
+            mock_grpc_with_hub_status(message_hub_client_tx, message_hub_client_rx, true);
         Ok((client, connection))
+    }
+
+    fn mock_grpc_with_hub_status(
+        message_hub_client_tx: MsgHubClient,
+        message_hub_client_rx: MsgHubClient,
+        connection_events: bool,
+    ) -> (
+        GrpcClient,
+        GrpcConnection,
+        tokio::sync::watch::Receiver<ConnectionEvent>,
+    ) {
+        let (hub_status_tx, hub_status_rx) =
+            tokio::sync::watch::channel(ConnectionEvent::new(DeviceStatus::Unknown));
+        let client = GrpcClient::new(message_hub_client_tx);
+        let connection = GrpcConnection::new_disconnected(
+            ID,
+            message_hub_client_rx,
+            connection_events,
+            Arc::new(hub_status_tx),
+        );
+        (client, connection, hub_status_rx)
     }
 
     fn mock_stream<I, T>(v: I) -> Streaming<T>
@@ -1441,6 +1538,87 @@ mod test {
         assert_eq!(event.path, PATH);
     }
 
+    #[tokio::test]
+    async fn test_connection_receive_connection_event() {
+        let mut seq = Sequence::new();
+        let mock_client_tx = MsgHubClient::new();
+        let mut mock_client_rx = MsgHubClient::new();
+
+        mock_client_rx
+            .expect_attach::<Request<astarte_message_hub_proto::Node>>()
+            .times(1)
+            .in_sequence(&mut seq)
+            .with(predicate::function(|req: &Request<Node>| {
+                req.get_ref().connection_events
+            }))
+            .returning(|_i| {
+                let stream = mock_stream([
+                    Ok(Some(astarte_message_hub_proto::MessageHubEvent {
+                        event: Some(
+                            astarte_message_hub_proto::message_hub_event::Event::Connection(
+                                astarte_message_hub_proto::ConnectionEvent {
+                                    state: astarte_message_hub_proto::ConnectionState::Connecting
+                                        as i32,
+                                },
+                            ),
+                        ),
+                    })),
+                    Ok(Some(astarte_message_hub_proto::MessageHubEvent {
+                        event: Some(
+                            astarte_message_hub_proto::message_hub_event::Event::Connection(
+                                astarte_message_hub_proto::ConnectionEvent {
+                                    state: astarte_message_hub_proto::ConnectionState::Connected
+                                        as i32,
+                                },
+                            ),
+                        ),
+                    })),
+                    Ok(None),
+                ]);
+
+                Ok(tonic::Response::new(stream))
+            });
+
+        let (_client, mut connection, mut hub_status_rx) =
+            mock_grpc_with_hub_status(mock_client_tx, mock_client_rx, true);
+
+        assert_eq!(
+            *hub_status_rx.borrow_and_update(),
+            ConnectionEvent::new(DeviceStatus::Unknown)
+        );
+
+        let state = ConnectionState::new(Arc::new(mock_state(
+            MemoryStore::new(),
+            ConnStatus::Offline,
+            Interfaces::new(),
+        )));
+        let interfaces = state.interfaces().read().await;
+
+        let res = connection.connect(&state, &interfaces, true).await.unwrap();
+        assert_eq!(res, ControlFlow::Break(false));
+
+        let (events_tx, events_rx) = async_channel::bounded(10);
+
+        #[cfg(feature = "encrypted-endpoints")]
+        let (device_status_tx, _device_status_rx) = tokio::sync::watch::channel(
+            crate::event::ConnectionEvent::new(crate::event::DeviceStatus::Connected),
+        );
+        let ctx = ConnectionCtx {
+            state: &state,
+            events: &events_tx,
+            #[cfg(feature = "encrypted-endpoints")]
+            device_status: &device_status_tx,
+        };
+
+        connection.poll(&ctx).await.unwrap();
+
+        assert!(events_rx.is_empty());
+        assert_eq!(
+            *hub_status_rx.borrow_and_update(),
+            ConnectionEvent::new(DeviceStatus::Connected)
+        );
+    }
+
     #[test]
     fn create_config() {
         let uuid = Uuid::new_v4();
@@ -1448,5 +1626,9 @@ mod test {
         let mut config = Grpc::from_url(uuid, "http://hub.example.com").unwrap();
 
         assert_eq!(config.endpoint_mut().uri().host(), Some("hub.example.com"));
+        assert!(config.connection_events());
+
+        let config = config.with_connection_events(false);
+        assert!(!config.connection_events());
     }
 }

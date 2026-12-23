@@ -41,6 +41,9 @@ use crate::validate::Validated;
 
 mod individual;
 mod introspection;
+#[cfg(feature = "message-hub")]
+#[cfg_attr(astarte_device_sdk_docsrs, doc(cfg(feature = "message-hub")))]
+pub mod message_hub;
 mod object;
 mod property;
 
@@ -353,6 +356,8 @@ where
     ///
     /// Useful for tests to not call static methods. It can be a ZST.
     pub(crate) encoder: C::Encoder,
+    /// Transport-specific client context.
+    pub(crate) client_ctx: C::ClientCtx,
 }
 
 impl<C, S> DeviceClient<C, S>
@@ -365,6 +370,7 @@ where
         device_status: tokio::sync::watch::Receiver<ConnectionEvent>,
         state: ClientState<S>,
         encoder: C::Encoder,
+        client_ctx: C::ClientCtx,
     ) -> Self {
         Self {
             sender,
@@ -372,6 +378,7 @@ where
             device_status,
             state,
             encoder,
+            client_ctx,
         }
     }
 
@@ -552,6 +559,7 @@ where
             state: self.state.clone(),
             encoder: self.encoder.clone(),
             device_status: self.device_status.clone(),
+            client_ctx: self.client_ctx.clone(),
         }
     }
 }
@@ -811,6 +819,7 @@ pub(crate) mod tests {
             device_status_rx,
             ClientState::new(Arc::new(state)),
             MockEncoder::new(),
+            (),
         );
 
         TestClient {

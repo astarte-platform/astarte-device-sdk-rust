@@ -134,11 +134,13 @@ pub struct NoConnect;
 
 /// Struct used to pass the connection configuration to the [`ConnectionConfig`]
 #[derive(Debug)]
-pub struct BuildConfig<S, E> {
+pub struct BuildConfig<S, E, X = ()> {
     /// Shared state of the connection.
     pub state: SharedState<S>,
     /// The connection encoder.
     pub encoder: E,
+    /// Transport-specific client context.
+    pub client_ctx: X,
 }
 
 /// Structure used to store the configuration options for an instance of [`DeviceClient`] and
@@ -493,6 +495,7 @@ where
             device_status_rx,
             client_state,
             config.encoder,
+            config.client_ctx,
         );
 
         let connection = DeviceConnection::new(
@@ -516,6 +519,8 @@ impl Default for DeviceBuilder {
 }
 
 type RegisterResult<Client, Connection> = Result<ControlFlow<(Client, Connection)>, AstarteError>;
+type ConfigureResult<Store, Encoder, ClientCtx> =
+    Result<BuildConfig<Store, Encoder, ClientCtx>, AstarteError>;
 
 /// Crate private connection implementation.
 pub trait ConnectionConfig: Send + Sync + 'static {
@@ -535,11 +540,14 @@ pub trait ConnectionConfig: Send + Sync + 'static {
     /// Serializer for the client
     type Encoder: Clone + Send + Sync + 'static;
 
+    /// Transport-specific client context stored on [`DeviceClient`].
+    type ClientCtx: Clone + Send + Sync + 'static;
+
     /// Configures the connection.
     fn configure<S>(
         &mut self,
         config: SharedState<S>,
-    ) -> impl Future<Output = Result<BuildConfig<Self::Store<S>, Self::Encoder>, AstarteError>> + Send
+    ) -> impl Future<Output = ConfigureResult<Self::Store<S>, Self::Encoder, Self::ClientCtx>> + Send
     where
         S: StoreCapabilities;
 
@@ -655,7 +663,7 @@ mod test {
                         && state.interfaces.try_read().unwrap().get("org.astarte-platform.rust.examples.individual-properties.DeviceProperties").is_some()
                 },
             )
-            .returning(|state| Ok(BuildConfig { state, encoder: MockEncoder::new() }));
+            .returning(|state| Ok(BuildConfig { state, encoder: MockEncoder::new(), client_ctx: () }));
 
         config
             .expect_is_registered::<MemoryStore>()

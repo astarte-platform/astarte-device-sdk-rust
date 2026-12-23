@@ -320,18 +320,20 @@ where
     where
         S: Send + Sync + 'static;
     type Encoder = MqttEncoder;
+    type ClientCtx = ();
 
     /// Configures the connection.
     async fn configure<S>(
         &mut self,
         state: SharedState<S>,
-    ) -> Result<BuildConfig<Self::Store<S>, Self::Encoder>, AstarteError>
+    ) -> Result<BuildConfig<Self::Store<S>, Self::Encoder, Self::ClientCtx>, AstarteError>
     where
         S: StoreCapabilities,
     {
         Ok(BuildConfig {
             state,
             encoder: MqttEncoder {},
+            client_ctx: (),
         })
     }
 
