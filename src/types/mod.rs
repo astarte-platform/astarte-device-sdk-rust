@@ -413,6 +413,7 @@ impl_type_conversion_traits!({
 
 impl_reverse_type_conversion_traits!(
     (Double, Double),
+    (DoubleArray, Vec<Double>),
     (Integer, i32),
     (Boolean, bool),
     (String, String),
@@ -675,6 +676,8 @@ pub(crate) mod test {
                 AstarteData::DoubleArray(value) => {
                     let inv: Vec<f64> = case.clone().try_into().unwrap();
                     assert_eq!(inv, value);
+                    let inv_double: Vec<Double> = case.clone().try_into().unwrap();
+                    assert_eq!(inv_double, value);
                     let conv = AstarteData::from(value);
                     assert_eq!(conv, case);
                     bool::try_from(case).unwrap_err()

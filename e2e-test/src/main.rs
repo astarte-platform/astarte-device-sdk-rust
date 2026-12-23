@@ -16,7 +16,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-use std::env;
 use std::io::{IsTerminal, stdout};
 
 use astarte_device_sdk::DeviceClient;
@@ -46,9 +45,6 @@ pub(crate) mod device;
 pub(crate) mod server;
 pub(crate) mod tls;
 pub(crate) mod utils;
-
-const INTERFACE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/interfaces");
-const ENCRYPTED_INTERFACE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/interfaces/encrypted");
 
 pub(crate) type AstarteClient = DeviceClient<Mqtt, SqliteStore>;
 
@@ -135,8 +131,16 @@ async fn main() -> eyre::Result<()> {
     let (mut client, connection) = builder
         .writable_dir(&config.run.store_dir)
         .store(store)
-        .interface_directory(INTERFACE_DIR)?
-        .interface_directory(ENCRYPTED_INTERFACE_DIR)?
+        .interface(device::individual::DeviceDatastream::interface())?
+        .interface(device::individual::CustomDeviceDatastream::interface())?
+        .interface(device::object::DeviceAggregate::interface())?
+        .interface(device::update::ForUpdateDeviceDatastreamV0::interface())?
+        .interface(device::update::ForUpdateDevicePropertyV0::interface())?
+        .interface(server::object::ServerAggregate::interface())?
+        .interface(device::encrypted::EncryptedDeviceAggregate::interface())?
+        .interface(device::encrypted::EncryptedDeviceDatastream::interface())?
+        .interface(server::encrypted::EncryptedServerAggregate::interface())?
+        .interface(server::encrypted::EncryptedServerDatastream::interface())?
         .connection(mqtt_config)
         .build()
         .await?;
@@ -228,4 +232,119 @@ fn init_tracing() -> eyre::Result<()> {
         .try_init()?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use astarte_device_sdk::aggregate::AstarteObject;
+    use astarte_device_sdk::types::AstarteData;
+    use astarte_device_sdk::{DeviceEvent, FromEvent, Value};
+    use jiff::Timestamp;
+    use pretty_assertions::assert_eq;
+
+    use crate::data::AllTypesData;
+    use crate::device::{
+        encrypted::{EncryptedDeviceAggregate, EncryptedDeviceDatastream},
+        individual::{CustomDeviceDatastream, DeviceDatastream},
+        object::DeviceAggregate,
+        property::DeviceProperty,
+        update::{ForUpdateDeviceDatastreamV0, ForUpdateDevicePropertyV0},
+    };
+    use crate::server::{
+        encrypted::{EncryptedServerAggregate, EncryptedServerDatastream},
+        individual::ServerDatastream,
+        object::ServerAggregate,
+        property::ServerProperty,
+    };
+
+    #[test]
+    fn e2e_derived_interfaces_and_conversions() {
+        let interfaces = [
+            DeviceDatastream::interface(),
+            CustomDeviceDatastream::interface(),
+            DeviceAggregate::interface(),
+            DeviceProperty::interface(),
+            ForUpdateDeviceDatastreamV0::interface(),
+            ForUpdateDevicePropertyV0::interface(),
+            EncryptedDeviceAggregate::interface(),
+            EncryptedDeviceDatastream::interface(),
+            ServerDatastream::interface(),
+            ServerAggregate::interface(),
+            ServerProperty::interface(),
+            EncryptedServerAggregate::interface(),
+            EncryptedServerDatastream::interface(),
+        ];
+        assert_eq!(interfaces.len(), 13);
+
+        let sample = AllTypesData::sample();
+        let dev_obj = DeviceAggregate::from(sample.clone());
+        let astarte_obj = AstarteObject::from(dev_obj);
+        assert_eq!(astarte_obj.len(), 14);
+
+        let ts = Timestamp::now();
+        let server_event = DeviceEvent {
+            interface: ServerAggregate::INTERFACE_NAME.to_string(),
+            path: "/sensor_1".to_string(),
+            data: Value::Object {
+                data: astarte_obj.clone(),
+                timestamp: ts,
+            },
+        };
+        assert_eq!(
+            ServerAggregate::from_event(server_event).unwrap(),
+            ServerAggregate::from(("sensor_1", sample.clone()))
+        );
+
+        let enc_event = DeviceEvent {
+            interface: EncryptedServerAggregate::INTERFACE_NAME.to_string(),
+            path: "/sensor_1".to_string(),
+            data: Value::Object {
+                data: astarte_obj,
+                timestamp: ts,
+            },
+        };
+        assert_eq!(
+            EncryptedServerAggregate::from_event(enc_event).unwrap(),
+            EncryptedServerAggregate::from(("sensor_1", sample.clone()))
+        );
+
+        let ind_event = DeviceEvent {
+            interface: ServerDatastream::INTERFACE_NAME.to_string(),
+            path: "/double_endpoint".to_string(),
+            data: Value::Individual {
+                data: AstarteData::from(sample.double_endpoint),
+                timestamp: ts,
+            },
+        };
+        assert_eq!(
+            ServerDatastream::from_event(ind_event).unwrap(),
+            ServerDatastream::Double(sample.double_endpoint)
+        );
+
+        let enc_ind_event = DeviceEvent {
+            interface: EncryptedServerDatastream::INTERFACE_NAME.to_string(),
+            path: "/boolean_endpoint".to_string(),
+            data: Value::Individual {
+                data: AstarteData::from(sample.boolean_endpoint),
+                timestamp: ts,
+            },
+        };
+        assert_eq!(
+            EncryptedServerDatastream::from_event(enc_ind_event).unwrap(),
+            EncryptedServerDatastream::Boolean(sample.boolean_endpoint)
+        );
+
+        let prop_event = DeviceEvent {
+            interface: ServerProperty::INTERFACE_NAME.to_string(),
+            path: "/sensor_1/string_endpoint".to_string(),
+            data: Value::Property(Some(AstarteData::from(sample.string_endpoint.clone()))),
+        };
+        assert_eq!(
+            ServerProperty::from_event(prop_event).unwrap(),
+            ServerProperty::String {
+                sensor_id: "sensor_1".to_string(),
+                value: Some(sample.string_endpoint),
+            }
+        );
+    }
 }

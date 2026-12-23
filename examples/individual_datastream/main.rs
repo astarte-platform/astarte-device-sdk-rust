@@ -22,11 +22,11 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use astarte_device_sdk::AstarteData;
 use astarte_device_sdk::Timestamp;
 use astarte_device_sdk::transport::mqtt::{Credential, MqttArgs};
+use astarte_device_sdk::types::Double;
 use clap::Parser;
-use eyre::{Context, OptionExt};
+use eyre::Context;
 use serde::Deserialize;
 
 use astarte_device_sdk::builder::DeviceBuilder;
@@ -67,6 +67,12 @@ struct Args {
     ignore_ssl: bool,
 }
 
+#[derive(AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.individual-datastream.DeviceDatastream.json"
+)]
+struct DeviceDatastream;
+
 async fn send_loop<C>(
     client: C,
     limit: Option<NonZeroU32>,
@@ -85,27 +91,14 @@ where
 
         // Send endpoint 1
         let elapsed: i64 = now.elapsed()?.as_secs().try_into()?;
-        client
-            .send_individual_with_timestamp(
-                "org.astarte-platform.rust.examples.individual-datastream.DeviceDatastream",
-                "/endpoint1",
-                elapsed.into(),
-                Timestamp::now(),
-            )
-            .await?;
+        DeviceDatastream::send_endpoint1(&client, elapsed, Timestamp::now()).await?;
         info!("Data sent on endpoint 1, content: {elapsed}");
         // Sleep 1 sec
         tokio::time::sleep(Duration::from_secs(1)).await;
 
         // Send endpoint 2
         let elapsed = now.elapsed()?.as_secs_f64();
-        client
-            .send_individual_with_timestamp(
-                "org.astarte-platform.rust.examples.individual-datastream.DeviceDatastream",
-                "/endpoint2",
-                AstarteData::try_from(elapsed)?,
-                Timestamp::now(),
-            )
+        DeviceDatastream::send_endpoint2(&client, Double::try_from(elapsed)?, Timestamp::now())
             .await?;
         info!("Data sent on endpoint 2, content: {elapsed}");
     }
@@ -116,15 +109,23 @@ where
     Ok(())
 }
 
-#[derive(Debug, FromEvent)]
-#[from_event(
-    interface = "org.astarte-platform.rust.examples.individual-datastream.ServerDatastream"
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.individual-datastream.ServerDatastream.json"
 )]
 enum ServerDatastream {
     #[mapping(endpoint = "/%{led_id}/enable")]
-    Enable(bool),
+    Enable {
+        #[mapping(param)]
+        led_id: u16,
+        enable: bool,
+    },
     #[mapping(endpoint = "/%{led_id}/intensity")]
-    Intensity(f64),
+    Intensity {
+        #[mapping(param)]
+        led_id: u16,
+        intensity: f64,
+    },
 }
 
 async fn receive_loop<C>(mut client: C, cancel: CancellationToken) -> eyre::Result<()>
@@ -141,24 +142,17 @@ where
         };
 
         match event.interface.as_str() {
-            "org.astarte-platform.rust.examples.individual-datastream.ServerDatastream" => {
-                let mut iter = event.path.splitn(3, '/').skip(1);
-
-                let led_id = iter
-                    .next()
-                    .and_then(|id| id.parse::<u16>().ok())
-                    .ok_or_eyre("Incorrect error received.")?;
-
+            ServerDatastream::INTERFACE_NAME => {
                 let data = ServerDatastream::from_event(event)?;
 
                 match data {
-                    ServerDatastream::Enable(enable) => {
+                    ServerDatastream::Enable { led_id, enable } => {
                         info!(
                             "Received new enable datastream for LED number {led_id}. LED status is now {}",
                             if enable { "ON" } else { "OFF" }
                         );
                     }
-                    ServerDatastream::Intensity(intensity) => {
+                    ServerDatastream::Intensity { led_id, intensity } => {
                         info!(
                             "Received new intensity datastream for LED number {led_id}. LED intensity is now {intensity}"
                         );
@@ -221,7 +215,8 @@ async fn main() -> eyre::Result<()> {
 
     let (client, connection) = builder
         .store(MemoryStore::new())
-        .interface_directory("./examples/individual_datastream/interfaces")?
+        .interface(DeviceDatastream::interface())?
+        .interface(ServerDatastream::interface())?
         .connection(mqtt_config)
         .build()
         .await?;

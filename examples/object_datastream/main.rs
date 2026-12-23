@@ -22,11 +22,11 @@ use std::time::Duration;
 
 use astarte_device_sdk::Timestamp;
 use astarte_device_sdk::transport::mqtt::{Credential, MqttArgs};
+use astarte_device_sdk::types::Double;
 use clap::Parser;
-use eyre::{Context, OptionExt};
+use eyre::Context;
 use serde::Deserialize;
 
-use astarte_device_sdk::IntoAstarteObject;
 use astarte_device_sdk::builder::DeviceBuilder;
 use astarte_device_sdk::prelude::*;
 use astarte_device_sdk::store::memory::MemoryStore;
@@ -64,10 +64,12 @@ struct Args {
     ignore_ssl: bool,
 }
 
-#[derive(Debug, IntoAstarteObject)]
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.object-datastream.DeviceDatastream.json"
+)]
 struct DataObject {
-    #[astarte_object(fallible)]
-    endpoint1: f64,
+    endpoint1: Double,
     endpoint2: String,
     endpoint3: Vec<bool>,
 }
@@ -85,21 +87,14 @@ where
     let mut interval = tokio::time::interval(Duration::from_secs(1));
     for i in 0..limit {
         let data = DataObject {
-            endpoint1: f64::from(i),
+            endpoint1: Double::try_from(f64::from(i))?,
             endpoint2: "Hello world.".to_string(),
             endpoint3: vec![true, false, true, false],
         };
 
         info!(?data, "sending");
 
-        client
-            .send_object_with_timestamp(
-                "org.astarte-platform.rust.examples.object-datastream.DeviceDatastream",
-                "/23",
-                data.try_into().unwrap(),
-                Timestamp::now(),
-            )
-            .await?;
+        data.send(&client, 23, Timestamp::now()).await?;
 
         interval.tick().await;
     }
@@ -110,18 +105,16 @@ where
     Ok(())
 }
 
-#[derive(Debug, FromEvent)]
-#[from_event(
-    interface = "org.astarte-platform.rust.examples.individual-datastream.ServerDatastream",
-    interface_type = "datastream",
-    aggregation = "object",
-    path = "/%{led_id}"
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.object-datastream.ServerDatastream.json"
 )]
 struct ServerDatastream {
-    #[mapping(required)]
-    enable: bool,
-    #[mapping(required)]
-    intensity: f64,
+    #[mapping(param)]
+    sensor_id: u16,
+    endpoint1: Option<f64>,
+    endpoint2: Option<String>,
+    endpoint3: Option<Vec<bool>>,
 }
 
 async fn receive_loop<C>(mut client: C, cancel: CancellationToken) -> eyre::Result<()>
@@ -138,20 +131,15 @@ where
         };
 
         match event.interface.as_str() {
-            "org.astarte-platform.rust.examples.individual-datastream.ServerDatastream" => {
-                let mut iter = event.path.splitn(3, '/').skip(1);
-
-                let led_id = iter
-                    .next()
-                    .and_then(|id| id.parse::<u16>().ok())
-                    .ok_or_eyre("Incorrect error received.")?;
-
+            ServerDatastream::INTERFACE_NAME => {
                 let data = ServerDatastream::from_event(event)?;
 
                 info!(
-                    "Received new LED number {led_id} with status {} and intensity {}",
-                    if data.enable { "ON" } else { "OFF" },
-                    data.intensity,
+                    sensor_id = data.sensor_id,
+                    endpoint1 = ?data.endpoint1,
+                    endpoint2 = ?data.endpoint2,
+                    endpoint3 = ?data.endpoint3,
+                    "received server object datastream"
                 );
             }
             interface => {
@@ -210,7 +198,8 @@ async fn main() -> eyre::Result<()> {
 
     let (client, connection) = builder
         .store(MemoryStore::new())
-        .interface_directory("./examples/object_datastream/interfaces")?
+        .interface(DataObject::interface())?
+        .interface(ServerDatastream::interface())?
         .connection(mqtt_config)
         .build()
         .await?;

@@ -16,78 +16,108 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::HashMap;
+use std::fmt::Debug;
 use std::time::Duration;
 
-use astarte_device_sdk::{Client, DeviceEvent};
-use eyre::{OptionExt, ensure, eyre};
+use astarte_device_sdk::types::Double;
+use astarte_device_sdk::{AstarteInterface, Client, FromEvent};
+use eyre::{OptionExt, ensure};
+use jiff::Timestamp;
 use tracing::{info, instrument};
 
 use crate::AstarteClient;
 use crate::api::ApiClient;
-use crate::data::{InterfaceData, InterfaceDataObject};
-use crate::utils::convert_type_to_json;
+use crate::data::AllTypesData;
 
-#[derive(Debug)]
-struct ServerAggregate {}
+#[derive(Debug, PartialEq, AstarteInterface)]
+#[astarte_interface(
+    path = "../../interfaces/org.astarte-platform.rust.e2etest.ServerAggregate.json"
+)]
+pub(crate) struct ServerAggregate {
+    #[mapping(param)]
+    pub(crate) sensor_id: String,
+    pub(crate) double_endpoint: Option<Double>,
+    pub(crate) integer_endpoint: Option<i32>,
+    pub(crate) boolean_endpoint: Option<bool>,
+    pub(crate) longinteger_endpoint: Option<i64>,
+    pub(crate) string_endpoint: Option<String>,
+    pub(crate) binaryblob_endpoint: Option<Vec<u8>>,
+    pub(crate) datetime_endpoint: Option<Timestamp>,
+    pub(crate) doublearray_endpoint: Option<Vec<Double>>,
+    pub(crate) integerarray_endpoint: Option<Vec<i32>>,
+    pub(crate) booleanarray_endpoint: Option<Vec<bool>>,
+    pub(crate) longintegerarray_endpoint: Option<Vec<i64>>,
+    pub(crate) stringarray_endpoint: Option<Vec<String>>,
+    pub(crate) binaryblobarray_endpoint: Option<Vec<Vec<u8>>>,
+    pub(crate) datetimearray_endpoint: Option<Vec<Timestamp>>,
+}
 
-impl InterfaceData for ServerAggregate {
-    fn interface() -> String {
-        "org.astarte-platform.rust.e2etest.ServerAggregate".to_string()
+impl From<(&str, AllTypesData)> for ServerAggregate {
+    fn from((sensor_id, value): (&str, AllTypesData)) -> Self {
+        Self {
+            sensor_id: sensor_id.to_string(),
+            double_endpoint: Some(value.double_endpoint),
+            integer_endpoint: Some(value.integer_endpoint),
+            boolean_endpoint: Some(value.boolean_endpoint),
+            longinteger_endpoint: Some(value.longinteger_endpoint),
+            string_endpoint: Some(value.string_endpoint),
+            binaryblob_endpoint: Some(value.binaryblob_endpoint),
+            datetime_endpoint: Some(value.datetime_endpoint),
+            doublearray_endpoint: Some(value.doublearray_endpoint),
+            integerarray_endpoint: Some(value.integerarray_endpoint),
+            booleanarray_endpoint: Some(value.booleanarray_endpoint),
+            longintegerarray_endpoint: Some(value.longintegerarray_endpoint),
+            stringarray_endpoint: Some(value.stringarray_endpoint),
+            binaryblobarray_endpoint: Some(value.binaryblobarray_endpoint),
+            datetimearray_endpoint: Some(value.datetimearray_endpoint),
+        }
     }
 }
 
-impl InterfaceDataObject for ServerAggregate {}
-
-pub(crate) async fn validate_object<T>(api: &ApiClient, client: &AstarteClient) -> eyre::Result<()>
+pub(crate) async fn validate_server_object_event<T>(
+    api: &ApiClient,
+    client: &AstarteClient,
+    interface_name: &str,
+    base_path: &str,
+    data: &AllTypesData,
+    expected: T,
+) -> eyre::Result<()>
 where
-    T: InterfaceDataObject,
+    T: FromEvent + PartialEq + Debug,
+    T::Err: std::error::Error + Send + Sync + 'static,
 {
-    let exp = <T as InterfaceDataObject>::data()?;
-    let data_path = T::base_path();
-    let interface_name = T::interface();
-
-    let obj: HashMap<String, serde_json::Value> = exp
-        .iter()
-        .map(|(key, value)| (key.clone(), convert_type_to_json(value)))
-        .collect();
-
-    api.send_on_interface(&interface_name, &data_path, obj)
+    api.send_on_interface(interface_name, base_path, data.to_json_map())
         .await?;
 
-    let DeviceEvent {
-        interface,
-        path,
-        data,
-    } = tokio::time::timeout(Duration::from_secs(2), client.recv_data())
+    let event = tokio::time::timeout(Duration::from_secs(2), client.recv_data())
         .await?
         .ok_or_eyre("disconnected")?;
 
-    ensure!(interface == interface_name);
-    ensure!(path == data_path);
+    ensure!(event.interface == interface_name);
+    ensure!(event.path == base_path);
 
-    let (obj, _) = data
-        .as_object()
-        .ok_or_eyre("received value that is not an object")?;
+    let parsed = T::from_event(event)?;
+    ensure!(parsed == expected);
 
-    ensure!(exp.len() == obj.len());
-
-    for (key, data) in exp.into_key_values() {
-        let v = obj
-            .get(&key)
-            .ok_or_else(|| eyre!("missing key in object {key}"))?;
-
-        ensure!(*v == data);
-    }
-
-    info!(interface, path, "validated");
+    info!(interface = interface_name, path = base_path, "validated");
 
     Ok(())
 }
 
 #[instrument(skip_all)]
 pub(crate) async fn check(api: &ApiClient, client: &AstarteClient) -> eyre::Result<()> {
-    validate_object::<ServerAggregate>(api, client).await?;
+    let sample = AllTypesData::sample();
+    let expected = ServerAggregate::from(("sensor_1", sample.clone()));
+
+    validate_server_object_event(
+        api,
+        client,
+        ServerAggregate::INTERFACE_NAME,
+        "/sensor_1",
+        &sample,
+        expected,
+    )
+    .await?;
 
     Ok(())
 }

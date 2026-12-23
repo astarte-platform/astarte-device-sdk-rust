@@ -18,110 +18,45 @@
 
 //! Updates an interface major version
 
-use std::collections::{HashMap, HashSet};
-use std::str::FromStr;
+use std::collections::HashSet;
 
-use astarte_device_sdk::AstarteData;
-use astarte_device_sdk::astarte_interfaces::{Interface, error::Error as InterfaceError};
+use astarte_device_sdk::AstarteInterface;
 use astarte_device_sdk::prelude::DeviceIntrospection;
+use astarte_device_sdk::types::{AstarteData, Double};
 use eyre::ensure;
-use tracing::{debug, instrument};
+use jiff::Timestamp;
+use tracing::{debug, info, instrument};
 
 use crate::api::ApiClient;
-use crate::data::InterfaceData;
+use crate::channel::IncomingData;
+use crate::utils::check_astarte_value;
 use crate::{AstarteClient, Channel, retry};
 
-use super::individual::validate_individual;
-use super::property::validate_property;
+use super::individual::assert_channel_individual;
 
-/// Send a value of type double
-#[derive(Debug)]
-struct DeviceProperty01 {}
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "../../interfaces/org.astarte-platform.rust.e2etest.ForUpdateDeviceProperty.json"
+)]
+pub(crate) struct ForUpdateDevicePropertyV0;
 
-impl InterfaceData for DeviceProperty01 {
-    fn interface() -> String {
-        "org.astarte-platform.rust.e2etest.ForUpdateDeviceProperty".to_string()
-    }
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "../../interfaces/update/org.astarte-platform.rust.e2etest.ForUpdateDeviceProperty.json"
+)]
+struct ForUpdateDevicePropertyV1;
 
-    fn data() -> eyre::Result<HashMap<String, AstarteData>> {
-        let data = HashMap::from_iter(
-            [("/sensor_1/endpoint", AstarteData::try_from(42.1)?)].map(|(k, v)| (k.to_string(), v)),
-        );
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "../../interfaces/org.astarte-platform.rust.e2etest.ForUpdateDeviceDatastream.json"
+)]
+pub(crate) struct ForUpdateDeviceDatastreamV0;
 
-        Ok(data)
-    }
-}
-
-/// Send a value of type long integer
-#[derive(Debug)]
-struct DeviceProperty02 {}
-
-impl InterfaceData for DeviceProperty02 {
-    fn interface() -> String {
-        "org.astarte-platform.rust.e2etest.ForUpdateDeviceProperty".to_string()
-    }
-
-    fn data() -> eyre::Result<HashMap<String, AstarteData>> {
-        let data = HashMap::from_iter(
-            [("/sensor_1/endpoint", AstarteData::LongInteger(21))].map(|(k, v)| (k.to_string(), v)),
-        );
-
-        Ok(data)
-    }
-}
-
-/// Send a value of type double
-#[derive(Debug)]
-struct DeviceDatastream01 {}
-
-impl InterfaceData for DeviceDatastream01 {
-    fn interface() -> String {
-        "org.astarte-platform.rust.e2etest.ForUpdateDeviceDatastream".to_string()
-    }
-
-    fn data() -> eyre::Result<HashMap<String, AstarteData>> {
-        let data = HashMap::from_iter(
-            [
-                ("/sensor_1/stored", AstarteData::try_from(42.1)?),
-                ("/sensor_1/volatile", AstarteData::try_from(42.1)?),
-            ]
-            .map(|(k, v)| (k.to_string(), v)),
-        );
-
-        Ok(data)
-    }
-}
-
-/// Send a value of type long integer
-#[derive(Debug)]
-struct DeviceDatastream02 {}
-
-impl InterfaceData for DeviceDatastream02 {
-    fn interface() -> String {
-        "org.astarte-platform.rust.e2etest.ForUpdateDeviceDatastream".to_string()
-    }
-
-    fn data() -> eyre::Result<HashMap<String, AstarteData>> {
-        let data = HashMap::from_iter(
-            [
-                ("/sensor_1/stored", AstarteData::LongInteger(21)),
-                ("/sensor_1/volatile", AstarteData::LongInteger(21)),
-            ]
-            .map(|(k, v)| (k.to_string(), v)),
-        );
-
-        Ok(data)
-    }
-}
-
-const UPDATED_INTERFACES: &[&str] = &[
-    include_str!(
-        "../../interfaces/update/org.astarte-platform.rust.e2etest.ForUpdateDeviceProperty.json"
-    ),
-    include_str!(
-        "../../interfaces/update/org.astarte-platform.rust.e2etest.ForUpdateDeviceDatastream.json"
-    ),
-];
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "../../interfaces/update/org.astarte-platform.rust.e2etest.ForUpdateDeviceDatastream.json"
+)]
+struct ForUpdateDeviceDatastreamV1;
 
 #[instrument(skip_all)]
 pub(crate) async fn check(
@@ -129,15 +64,50 @@ pub(crate) async fn check(
     channel: &mut Channel,
     client: &mut AstarteClient,
 ) -> eyre::Result<()> {
-    validate_property::<DeviceProperty01>(channel, client, false).await?;
-    validate_individual::<DeviceDatastream01>(channel, client).await?;
+    // v0.1 Property (allow_unset: false)
+    let val_v0 = Double::try_from(42.1)?;
+    ForUpdateDevicePropertyV0::set_endpoint(client, "sensor_1", val_v0).await?;
 
-    let interfaces = UPDATED_INTERFACES
-        .iter()
-        .map(|i| Interface::from_str(i))
-        .collect::<Result<Vec<Interface>, InterfaceError>>()?;
+    let IncomingData {
+        interface,
+        path,
+        value,
+    } = channel.next_data_event().await?;
+    ensure!(interface == ForUpdateDevicePropertyV0::INTERFACE_NAME);
+    ensure!(path == "/sensor_1/endpoint");
+    check_astarte_value(&AstarteData::Double(val_v0), &value)?;
 
-    client.extend_interfaces(interfaces).await?;
+    let prop = ForUpdateDevicePropertyV0::get_endpoint(client, "sensor_1").await?;
+    ensure!(prop == Some(val_v0));
+    info!(interface, path, "validated");
+
+    // v0.1 Datastream
+    ForUpdateDeviceDatastreamV0::send_stored(client, "sensor_1", val_v0, Timestamp::now()).await?;
+    assert_channel_individual(
+        channel,
+        ForUpdateDeviceDatastreamV0::INTERFACE_NAME,
+        "/sensor_1/stored",
+        &AstarteData::Double(val_v0),
+    )
+    .await?;
+
+    ForUpdateDeviceDatastreamV0::send_volatile(client, "sensor_1", val_v0, Timestamp::now())
+        .await?;
+    assert_channel_individual(
+        channel,
+        ForUpdateDeviceDatastreamV0::INTERFACE_NAME,
+        "/sensor_1/volatile",
+        &AstarteData::Double(val_v0),
+    )
+    .await?;
+
+    // Extend with v1.0 interfaces
+    client
+        .extend_interfaces([
+            ForUpdateDevicePropertyV1::interface(),
+            ForUpdateDeviceDatastreamV1::interface(),
+        ])
+        .await?;
 
     retry(20, || async {
         let interfaces = api.interfaces().await?;
@@ -146,11 +116,11 @@ pub(crate) async fn check(
         debug!(interfaces = ?set);
 
         ensure!(
-            set.contains(&DeviceProperty01::interface()),
+            set.contains(ForUpdateDevicePropertyV1::INTERFACE_NAME),
             "missing interface"
         );
         ensure!(
-            set.contains(&DeviceDatastream01::interface()),
+            set.contains(ForUpdateDeviceDatastreamV1::INTERFACE_NAME),
             "missing interface"
         );
 
@@ -158,8 +128,61 @@ pub(crate) async fn check(
     })
     .await?;
 
-    validate_property::<DeviceProperty02>(channel, client, true).await?;
-    validate_individual::<DeviceDatastream02>(channel, client).await?;
+    // v1.0 Property (allow_unset: true)
+    if ForUpdateDevicePropertyV1::get_endpoint(client, "sensor_1")
+        .await?
+        .is_some()
+    {
+        ForUpdateDevicePropertyV1::unset_endpoint(client, "sensor_1").await?;
+        let IncomingData {
+            interface, path, ..
+        } = channel.next_data_event().await?;
+        ensure!(interface == ForUpdateDevicePropertyV1::INTERFACE_NAME);
+        ensure!(path == "/sensor_1/endpoint");
+    }
+
+    ForUpdateDevicePropertyV1::set_endpoint(client, "sensor_1", 21).await?;
+    let IncomingData {
+        interface,
+        path,
+        value,
+    } = channel.next_data_event().await?;
+    ensure!(interface == ForUpdateDevicePropertyV1::INTERFACE_NAME);
+    ensure!(path == "/sensor_1/endpoint");
+    check_astarte_value(&AstarteData::LongInteger(21), &value)?;
+
+    let prop = ForUpdateDevicePropertyV1::get_endpoint(client, "sensor_1").await?;
+    ensure!(prop == Some(21));
+
+    ForUpdateDevicePropertyV1::unset_endpoint(client, "sensor_1").await?;
+    let IncomingData {
+        interface, path, ..
+    } = channel.next_data_event().await?;
+    ensure!(interface == ForUpdateDevicePropertyV1::INTERFACE_NAME);
+    ensure!(path == "/sensor_1/endpoint");
+
+    let prop = ForUpdateDevicePropertyV1::get_endpoint(client, "sensor_1").await?;
+    ensure!(prop.is_none());
+    info!(interface, path, "validated");
+
+    // v1.0 Datastream
+    ForUpdateDeviceDatastreamV1::send_stored(client, "sensor_1", 21, Timestamp::now()).await?;
+    assert_channel_individual(
+        channel,
+        ForUpdateDeviceDatastreamV1::INTERFACE_NAME,
+        "/sensor_1/stored",
+        &AstarteData::LongInteger(21),
+    )
+    .await?;
+
+    ForUpdateDeviceDatastreamV1::send_volatile(client, "sensor_1", 21, Timestamp::now()).await?;
+    assert_channel_individual(
+        channel,
+        ForUpdateDeviceDatastreamV1::INTERFACE_NAME,
+        "/sensor_1/volatile",
+        &AstarteData::LongInteger(21),
+    )
+    .await?;
 
     Ok(())
 }

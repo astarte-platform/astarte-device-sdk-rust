@@ -20,7 +20,6 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use astarte_device_sdk::aggregate::AstarteObject;
 use astarte_device_sdk::store::SqliteStore;
 use astarte_device_sdk::transport::mqtt::{Credential, MqttArgs};
 use astarte_device_sdk::{builder::DeviceBuilder, prelude::*, transport::mqtt::Mqtt};
@@ -34,55 +33,52 @@ use tracing::{error, info};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use url::Url;
 
-const INDIVIDUAL_STORED: &str = include_str!(
-    "./interfaces/org.astarte-platform.rust.examples.individual-datastream.StoredDeviceDatastream.json"
-);
-const INDIVIDUAL_STORED_NAME: &str =
-    "org.astarte-platform.rust.examples.individual-datastream.StoredDeviceDatastream";
+#[derive(AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.individual-datastream.StoredDeviceDatastream.json"
+)]
+struct StoredDeviceDatastream;
 
-const INDIVIDUAL_VOLATILE: &str = include_str!(
-    "./interfaces/org.astarte-platform.rust.examples.individual-datastream.VolatileDeviceDatastream.json"
-);
-const INDIVIDUAL_VOLATILE_NAME: &str =
-    "org.astarte-platform.rust.examples.individual-datastream.VolatileDeviceDatastream";
+#[derive(AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.individual-datastream.VolatileDeviceDatastream.json"
+)]
+struct VolatileDeviceDatastream;
 
-const OBJECT_STORED: &str = include_str!(
-    "./interfaces/org.astarte-platform.rust.examples.individual-datastream.StoredDeviceObject.json"
-);
-const OBJECT_STORED_NAME: &str =
-    "org.astarte-platform.rust.examples.individual-datastream.StoredDeviceObject";
-
-const OBJECT_UNIQ_STORED: &str = include_str!(
-    "./interfaces/org.astarte-platform.rust.examples.individual-datastream.StoredUniqDeviceObject.json"
-);
-const OBJECT_UNIQ_STORED_NAME: &str =
-    "org.astarte-platform.rust.examples.individual-datastream.StoredUniqDeviceObject";
-
-const OBJECT_VOLATILE: &str = include_str!(
-    "./interfaces/org.astarte-platform.rust.examples.individual-datastream.VolatileDeviceObject.json"
-);
-const OBJECT_VOLATILE_NAME: &str =
-    "org.astarte-platform.rust.examples.individual-datastream.VolatileDeviceObject";
-
-const OBJECT_UNIQ_VOLATILE: &str = include_str!(
-    "./interfaces/org.astarte-platform.rust.examples.individual-datastream.VolatileUniqDeviceObject.json"
-);
-const OBJECT_UNIQ_VOLATILE_NAME: &str =
-    "org.astarte-platform.rust.examples.individual-datastream.VolatileUniqDeviceObject";
-
-#[derive(Debug, Clone, IntoAstarteObject)]
-struct ObjectDatastream {
+#[derive(Debug, Clone, AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.individual-datastream.StoredDeviceObject.json"
+)]
+struct StoredDeviceObject {
     longinteger: i64,
     boolean: bool,
 }
 
-impl ObjectDatastream {
-    fn new(longinteger: i64, boolean: bool) -> Self {
-        Self {
-            longinteger,
-            boolean,
-        }
-    }
+#[derive(Debug, Clone, AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.individual-datastream.StoredUniqDeviceObject.json"
+)]
+struct StoredUniqDeviceObject {
+    longinteger: i64,
+    boolean: bool,
+}
+
+#[derive(Debug, Clone, AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.individual-datastream.VolatileDeviceObject.json"
+)]
+struct VolatileDeviceObject {
+    longinteger: i64,
+    boolean: bool,
+}
+
+#[derive(Debug, Clone, AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.individual-datastream.VolatileUniqDeviceObject.json"
+)]
+struct VolatileUniqDeviceObject {
+    longinteger: i64,
+    boolean: bool,
 }
 
 #[derive(Deserialize)]
@@ -122,38 +118,39 @@ where
     let limit = limit.map(NonZeroU32::get).unwrap_or(u32::MAX);
     let mut interval = tokio::time::interval(Duration::from_secs(1));
 
-    let mut counter: i32 = 0;
+    let mut counter: i64 = 0;
     let mut flag: bool = false;
 
     for _ in 0..limit {
-        client
-            .send_individual(INDIVIDUAL_STORED_NAME, "/endpoint1", counter.into())
-            .await?;
-        client
-            .send_individual(INDIVIDUAL_STORED_NAME, "/endpoint2", flag.into())
-            .await?;
-        client
-            .send_individual(INDIVIDUAL_VOLATILE_NAME, "/endpoint1", counter.into())
-            .await?;
-        client
-            .send_individual(INDIVIDUAL_VOLATILE_NAME, "/endpoint2", flag.into())
-            .await?;
+        StoredDeviceDatastream::send_endpoint1(&client, counter).await?;
+        StoredDeviceDatastream::send_endpoint2(&client, flag).await?;
+        VolatileDeviceDatastream::send_endpoint1(&client, counter).await?;
+        VolatileDeviceDatastream::send_endpoint2(&client, flag).await?;
 
-        let object = ObjectDatastream::new(flag.into(), flag);
-        let object = AstarteObject::try_from(object)?;
-
-        client
-            .send_object(OBJECT_STORED_NAME, "/endpoint", object.clone())
-            .await?;
-        client
-            .send_object(OBJECT_UNIQ_STORED_NAME, "/endpoint", object.clone())
-            .await?;
-        client
-            .send_object(OBJECT_VOLATILE_NAME, "/endpoint", object.clone())
-            .await?;
-        client
-            .send_object(OBJECT_UNIQ_VOLATILE_NAME, "/endpoint", object)
-            .await?;
+        StoredDeviceObject {
+            longinteger: flag.into(),
+            boolean: flag,
+        }
+        .send(&client)
+        .await?;
+        StoredUniqDeviceObject {
+            longinteger: flag.into(),
+            boolean: flag,
+        }
+        .send(&client)
+        .await?;
+        VolatileDeviceObject {
+            longinteger: flag.into(),
+            boolean: flag,
+        }
+        .send(&client)
+        .await?;
+        VolatileUniqDeviceObject {
+            longinteger: flag.into(),
+            boolean: flag,
+        }
+        .send(&client)
+        .await?;
 
         counter = counter.wrapping_add(1);
         flag = !flag;
@@ -208,12 +205,12 @@ async fn main() -> eyre::Result<()> {
     let mut builder = DeviceBuilder::new()
         .writable_dir(store_dir)
         .store(store)
-        .interface_str(INDIVIDUAL_STORED)?
-        .interface_str(INDIVIDUAL_VOLATILE)?
-        .interface_str(OBJECT_STORED)?
-        .interface_str(OBJECT_UNIQ_STORED)?
-        .interface_str(OBJECT_VOLATILE)?
-        .interface_str(OBJECT_UNIQ_VOLATILE)?;
+        .interface(StoredDeviceDatastream::interface())?
+        .interface(VolatileDeviceDatastream::interface())?
+        .interface(StoredDeviceObject::interface())?
+        .interface(StoredUniqDeviceObject::interface())?
+        .interface(VolatileDeviceObject::interface())?
+        .interface(VolatileUniqDeviceObject::interface())?;
 
     if ignore_ssl {
         builder = builder.insecure_tls()?;

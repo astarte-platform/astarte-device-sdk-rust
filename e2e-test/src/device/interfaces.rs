@@ -17,23 +17,27 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::HashSet;
-use std::str::FromStr;
 
-use astarte_device_sdk::astarte_interfaces::Interface;
 use astarte_device_sdk::prelude::DeviceIntrospection;
 use eyre::ensure;
 use tracing::{debug, instrument};
 
 use crate::api::ApiClient;
+use crate::device::individual::DeviceDatastream;
+use crate::device::object::DeviceAggregate;
+use crate::device::property::DeviceProperty;
+use crate::server::individual::ServerDatastream;
+use crate::server::object::ServerAggregate;
+use crate::server::property::ServerProperty;
 use crate::{AstarteClient, retry};
 
 #[instrument(skip_all)]
 pub(crate) async fn check_add(api: &ApiClient, client: &mut AstarteClient) -> eyre::Result<()> {
     let mut expected = HashSet::<String>::from_iter(
         [
-            "org.astarte-platform.rust.e2etest.DeviceAggregate",
-            "org.astarte-platform.rust.e2etest.DeviceDatastream",
-            "org.astarte-platform.rust.e2etest.ServerAggregate",
+            DeviceAggregate::INTERFACE_NAME,
+            DeviceDatastream::INTERFACE_NAME,
+            ServerAggregate::INTERFACE_NAME,
         ]
         .map(str::to_string),
     );
@@ -52,14 +56,18 @@ pub(crate) async fn check_add(api: &ApiClient, client: &mut AstarteClient) -> ey
 
     expected.extend(
         [
-            "org.astarte-platform.rust.e2etest.DeviceProperty",
-            "org.astarte-platform.rust.e2etest.ServerDatastream",
-            "org.astarte-platform.rust.e2etest.ServerProperty",
+            DeviceProperty::INTERFACE_NAME,
+            ServerDatastream::INTERFACE_NAME,
+            ServerProperty::INTERFACE_NAME,
         ]
         .map(str::to_string),
     );
 
-    let additional_interfaces = read_additional_interfaces()?;
+    let additional_interfaces = [
+        DeviceProperty::interface(),
+        ServerProperty::interface(),
+        ServerDatastream::interface(),
+    ];
     // Add the remaining interfaces
     debug!("adding {} interfaces", additional_interfaces.len());
     client.extend_interfaces(additional_interfaces).await?;
@@ -83,9 +91,9 @@ pub(crate) async fn check_add(api: &ApiClient, client: &mut AstarteClient) -> ey
 pub(crate) async fn check_remove(api: &ApiClient, client: &mut AstarteClient) -> eyre::Result<()> {
     let expected = HashSet::<String>::from_iter(
         [
-            "org.astarte-platform.rust.e2etest.DeviceAggregate",
-            "org.astarte-platform.rust.e2etest.DeviceDatastream",
-            "org.astarte-platform.rust.e2etest.ServerAggregate",
+            DeviceAggregate::INTERFACE_NAME,
+            DeviceDatastream::INTERFACE_NAME,
+            ServerAggregate::INTERFACE_NAME,
         ]
         .map(str::to_string),
     );
@@ -93,9 +101,9 @@ pub(crate) async fn check_remove(api: &ApiClient, client: &mut AstarteClient) ->
     client
         .remove_interfaces(
             [
-                "org.astarte-platform.rust.e2etest.DeviceProperty",
-                "org.astarte-platform.rust.e2etest.ServerDatastream",
-                "org.astarte-platform.rust.e2etest.ServerProperty",
+                DeviceProperty::INTERFACE_NAME,
+                ServerDatastream::INTERFACE_NAME,
+                ServerProperty::INTERFACE_NAME,
             ]
             .map(str::to_string),
         )
@@ -114,21 +122,4 @@ pub(crate) async fn check_remove(api: &ApiClient, client: &mut AstarteClient) ->
     .await?;
 
     Ok(())
-}
-
-fn read_additional_interfaces() -> eyre::Result<Vec<Interface>> {
-    [
-        include_str!(
-            "../../interfaces/additional/org.astarte-platform.rust.e2etest.DeviceProperty.json"
-        ),
-        include_str!(
-            "../../interfaces/additional/org.astarte-platform.rust.e2etest.ServerProperty.json"
-        ),
-        include_str!(
-            "../../interfaces/additional/org.astarte-platform.rust.e2etest.ServerDatastream.json"
-        ),
-    ]
-    .into_iter()
-    .map(|i| Interface::from_str(i).map_err(Into::into))
-    .collect()
 }

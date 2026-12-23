@@ -62,6 +62,12 @@ struct Args {
     ignore_ssl: bool,
 }
 
+#[derive(AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.individual-properties.DeviceProperties.json"
+)]
+struct DeviceProperties;
+
 async fn send_loop<C>(
     client: C,
     limit: Option<NonZeroU32>,
@@ -77,7 +83,8 @@ where
 
     info!("Properties values at startup:");
     // Check the value of the name property for sensors 1
-    if let Ok(name) = get_name_for_sensor(&client, 1).await {
+    if let Ok(name) = DeviceProperties::get_name(&client, 1).await {
+        let name = name.unwrap_or_else(|| "None".to_string());
         info!("  - Property \"name\" for sensor 1 has value: \"{name}\"");
         if name != *"None" {
             i = name
@@ -87,7 +94,8 @@ where
         }
     }
     // Check the value of the name property for sensors 2
-    if let Ok(name) = get_name_for_sensor(&client, 2).await {
+    if let Ok(name) = DeviceProperties::get_name(&client, 2).await {
+        let name = name.unwrap_or_else(|| "None".to_string());
         info!(" Property 'name' for sensor 2 has value: {name}");
     }
 
@@ -96,13 +104,7 @@ where
 
     // Send in a loop the change of the property "name" of sensor 1
     for _ in 0..limit {
-        client
-            .set_property(
-                "org.astarte-platform.rust.examples.individual-properties.DeviceProperties",
-                "/1/name",
-                format!("name number {i}").into(),
-            )
-            .await?;
+        DeviceProperties::set_name(&client, 1, format!("name number {i}")).await?;
 
         info!("Sent property 'name' for sensor 1 with new value: 'name number {i}");
         i += 1;
@@ -115,17 +117,23 @@ where
     Ok(())
 }
 
-#[derive(Debug, FromEvent)]
-#[from_event(
-    interface = "org.astarte-platform.rust.examples.individual-properties.ServerProperties",
-    interface_type = "properties",
-    aggregation = "individual"
+#[derive(Debug, AstarteInterface)]
+#[astarte_interface(
+    path = "./interfaces/org.astarte-platform.rust.examples.individual-properties.ServerProperties.json"
 )]
 enum ServerProperties {
-    #[mapping(endpoint = "/%{sensor_id}/enable", allow_unset = true)]
-    Enable(Option<bool>),
-    #[mapping(endpoint = "/%{sensor_id}/samplingPeriod", allow_unset = true)]
-    SamplingPeriod(Option<i32>),
+    #[mapping(endpoint = "/%{sensor_id}/enable")]
+    Enable {
+        #[mapping(param)]
+        sensor_id: u16,
+        enable: Option<bool>,
+    },
+    #[mapping(endpoint = "/%{sensor_id}/samplingPeriod")]
+    SamplingPeriod {
+        #[mapping(param)]
+        sensor_id: u16,
+        sampling: Option<i32>,
+    },
 }
 
 async fn receive_loop<C>(mut client: C, cancel: CancellationToken) -> eyre::Result<()>
@@ -142,18 +150,11 @@ where
         };
 
         match event.interface.as_str() {
-            "org.astarte-platform.rust.examples.individual-properties.ServerProperties" => {
-                let mut iter = event.path.splitn(3, '/').skip(1);
-
-                let sensor_id = iter
-                    .next()
-                    .and_then(|id| id.parse::<u16>().ok())
-                    .ok_or_eyre("Incorrect error received.")?;
-
+            ServerProperties::INTERFACE_NAME => {
                 let prop = ServerProperties::from_event(event)?;
 
                 match prop {
-                    ServerProperties::Enable(enable) => {
+                    ServerProperties::Enable { sensor_id, enable } => {
                         info!(
                             "Sensor number {} has been {}",
                             sensor_id,
@@ -164,7 +165,10 @@ where
                             }
                         );
                     }
-                    ServerProperties::SamplingPeriod(sampling) => {
+                    ServerProperties::SamplingPeriod {
+                        sensor_id,
+                        sampling,
+                    } => {
                         info!("Sampling period for sensor {sensor_id} is {sampling:?}");
                     }
                 }
@@ -176,21 +180,6 @@ where
     }
 
     Ok(())
-}
-
-// Getter function for the property "name" of a sensor.
-async fn get_name_for_sensor(device: &impl PropAccess, sensor_n: i32) -> eyre::Result<String> {
-    let interface = "org.astarte-platform.rust.examples.individual-properties.DeviceProperties";
-    let path = format!("/{sensor_n}/name");
-
-    let name = device
-        .property(interface, &path)
-        .await?
-        .map(String::try_from)
-        .transpose()?
-        .unwrap_or_else(|| "None".to_string());
-
-    Ok(name)
 }
 
 #[tokio::main]
@@ -233,7 +222,8 @@ async fn main() -> eyre::Result<()> {
     let mut builder = DeviceBuilder::new()
         .writable_dir(store_dir)
         .store(store)
-        .interface_directory("./examples/individual_properties/interfaces")?;
+        .interface(DeviceProperties::interface())?
+        .interface(ServerProperties::interface())?;
 
     if ignore_ssl {
         builder = builder.insecure_tls()?;

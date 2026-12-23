@@ -202,7 +202,7 @@ astarte-device-fdo = "1.0.1"
 astarte-device-sdk = { path = "./", version = "=0.16.0-alpha.4" }
 astarte-device-sdk-derive = { version = "=0.16.0-alpha.4", path = "./astarte-device-sdk-derive" }
 astarte-device-tls = { path = "./astarte-device-tls", version = "=0.16.0-alpha.4", default-features = false }
-astarte-interfaces = "1.0.0"
+astarte-interfaces = "1.2.0"
 astarte-message-hub-proto = "0.12.4"
 astarte-message-hub-proto-mock = "0.12.4"
 astarte-test-utils = { path = "./astarte-test-utils", version = "=0.16.0-alpha.4" }
